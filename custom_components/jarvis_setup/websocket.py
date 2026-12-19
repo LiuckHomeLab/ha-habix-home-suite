@@ -1,0 +1,273 @@
+"""Websocket admin-only del wizard: rilevamento, piano, applica, rollback.
+
+L'applicazione è conservativa: snapshot prima di modificare, dashboard
+esistenti mai sovrascritte, integrazioni installate via Marketplace/Jarvis API
+quando il ponte è disponibile, altrimenti passo manuale dichiarato.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN, STORE_KEY, STORE_VERSION
+from .logic import (
+    MODULES,
+    automation_templates,
+    build_plan,
+    dashboard_template,
+    export_config,
+    health_check,
+    import_config,
+    rollback_plan,
+    sanitize,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _store(hass: HomeAssistant) -> Store:
+    return Store(hass, STORE_VERSION, STORE_KEY)
+
+
+async def _detection(hass: HomeAssistant) -> dict[str, Any]:
+    users = []
+    try:
+        for user in await hass.auth.async_get_users():
+            if user.is_active and not user.system_generated:
+                users.append({"id": user.id, "name": user.name,
+                              "is_admin": bool(user.is_admin)})
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Utenti non leggibili", exc_info=True)
+    persons = [{"entity_id": s.entity_id, "name": s.attributes.get("friendly_name")}
+               for s in hass.states.async_all("person")]
+    notify = sorted(f"notify.{name}" for name in hass.services.async_services().get("notify", {}))
+    dashboards: list[str] = []
+    try:
+        lovelace = hass.data.get("lovelace")
+        dashboards = sorted((getattr(lovelace, "dashboards", {}) or {}).keys())
+    except Exception:  # noqa: BLE001
+        dashboards = []
+    backup: dict[str, Any] = {}
+    try:
+        manager = hass.data.get("backup")
+        backups = await manager.async_get_backups() if manager else []
+        done = [b for b in backups if getattr(b, "completed", True)]
+        if done:
+            latest = max(done, key=lambda b: str(getattr(b, "date", "")))
+            backup = {"last_success": str(getattr(latest, "date", "")),
+                      "count": len(done)}
+    except Exception:  # noqa: BLE001
+        backup = {}
+    return {
+        "ha_version": HA_VERSION,
+        "location_name": hass.config.location_name,
+        "users": users,
+        "persons": persons,
+        "notify_services": notify,
+        "loaded_components": sorted(hass.config.components),
+        "configured_domains": sorted({e.domain for e in hass.config_entries.async_entries()}),
+        "dashboards": dashboards,
+        "backup": backup,
+        "todo_entities": sorted(s.entity_id for s in hass.states.async_all("todo")),
+    }
+
+
+async def _snapshot(hass: HomeAssistant) -> dict[str, Any]:
+    """Snapshot per rollback: opzioni entry e dashboard esistenti."""
+    options = {}
+    for entry in hass.config_entries.async_entries():
+        if entry.domain in {"jarvis_api", "fracarro_defender"}:
+            options[entry.entry_id] = dict(entry.options)
+    return {"created_dashboards": [], "dashboard_configs": {},
+            "created_automations": [], "entry_options": options}
+
+
+async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
+                   payload: dict[str, Any]) -> Any:
+    """Chiama un handler websocket interno; None se non disponibile."""
+    handlers = hass.data.get(websocket_api.DOMAIN, {})
+    handler = handlers.get(msg_type) if isinstance(handlers, dict) else None
+    if handler is None:
+        return None
+    result: dict[str, Any] = {}
+
+    class _Conn:
+        def send_result(self, _id, res=None):
+            result["result"] = res
+
+        def send_error(self, _id, code, message):
+            result["error"] = {"code": code, "message": message}
+
+        user = connection.user
+
+    await handler(hass, _Conn(), {"id": 1, "type": msg_type, **payload})
+    return result
+
+
+async def _apply(hass: HomeAssistant, connection, modules, answers) -> dict[str, Any]:
+    detection = await _detection(hass)
+    plan = build_plan(modules, detection, answers)
+    store = _store(hass)
+    state = await store.async_load() or {}
+    snapshot = await _snapshot(hass)
+    results: list[dict[str, Any]] = []
+
+    for step in plan["steps"]:
+        kind = step["kind"]
+        if kind == "integration" and step["status"] == "install":
+            # Ponte Jarvis API se presente, altrimenti Marketplace diretto,
+            # altrimenti passo manuale dichiarato (mai finto successo).
+            res = await _ws_call(hass, connection, "marketplace/repositories/add",
+                                 {"repository": step["repo"], "category": "integration"})
+            if res and "error" not in res:
+                results.append({**step, "outcome": "repository aggiunto: installare dal Marketplace e riavviare su conferma"})
+            else:
+                results.append({**step, "outcome": "manuale: aggiungere il repository dal Marketplace"})
+        elif kind == "dashboard" and step["status"] == "ready":
+            key = step["key"]
+            from .logic import DASHBOARDS
+            meta = DASHBOARDS[key]
+            res = await _ws_call(hass, connection, "lovelace/dashboards/create", {
+                "url_path": meta["url_path"], "title": meta["title"],
+                "icon": meta["icon"], "show_in_sidebar": meta["sidebar"],
+                "require_admin": False})
+            if res and "error" not in res:
+                snapshot["created_dashboards"].append(meta["url_path"])
+                save = await _ws_call(hass, connection, "lovelace/config/save", {
+                    "url_path": meta["url_path"],
+                    "config": dashboard_template(key, answers)})
+                results.append({**step, "outcome": "creata" if save and "error" not in save
+                                else "creata vuota: config da salvare"})
+            else:
+                results.append({**step, "outcome": "manuale: creazione plancia non disponibile via API"})
+        elif kind == "automation":
+            auto = next(a for a in automation_templates(modules, answers)
+                        if a["id"] == step["id"])
+            res = await _ws_call(hass, connection, "config/automation/create",
+                                 {"config": auto})
+            if res and "error" not in res:
+                snapshot["created_automations"].append(auto["id"])
+                results.append({**step, "outcome": "creata"})
+            else:
+                results.append({**step, "outcome": "manuale: automazione generata, da creare dall'interfaccia"})
+        elif kind == "notify":
+            done = False
+            for entry in hass.config_entries.async_entries("jarvis_api"):
+                options = dict(entry.options)
+                options.update({"notify_group_enabled": True,
+                                "notify_group_name": answers.get("notify_group_name") or "famiglia",
+                                "notify_group_services": list(answers.get("notify_recipients") or [])})
+                hass.config_entries.async_update_entry(entry, options=options)
+                done = True
+            results.append({**step, "outcome": "configurata in Jarvis API" if done
+                            else "manuale: installare/configurare Jarvis API"})
+        else:
+            results.append({**step, "outcome": step["status"]})
+
+    state.update({"modules": modules, "answers": sanitize(answers),
+                  "snapshot": snapshot})
+    await store.async_save(state)
+    return {"plan": plan, "results": results,
+            "health": health_check(modules, await _detection(hass), answers)}
+
+
+@callback
+def async_register_websocket(hass: HomeAssistant) -> None:
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({vol.Required("type"): "jarvis_setup/state"})
+    @websocket_api.async_response
+    async def ws_state(hass, connection, msg):
+        state = await _store(hass).async_load() or {}
+        connection.send_result(msg["id"], {
+            "modules": MODULES, "detection": await _detection(hass),
+            "saved": {"modules": state.get("modules") or [],
+                      "answers": state.get("answers") or {}},
+            "has_snapshot": bool(state.get("snapshot")),
+        })
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/plan",
+        vol.Required("modules"): [str],
+        vol.Optional("answers", default=dict): dict,
+    })
+    @websocket_api.async_response
+    async def ws_plan(hass, connection, msg):
+        detection = await _detection(hass)
+        connection.send_result(msg["id"], {
+            "plan": build_plan(msg["modules"], detection, msg["answers"]),
+            "health": health_check(msg["modules"], detection, msg["answers"]),
+        })
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/apply",
+        vol.Required("modules"): [str],
+        vol.Optional("answers", default=dict): dict,
+        vol.Required("confirm"): bool,
+    })
+    @websocket_api.async_response
+    async def ws_apply(hass, connection, msg):
+        if not msg["confirm"]:
+            connection.send_error(msg["id"], "not_confirmed",
+                                  "Applicazione non confermata.")
+            return
+        connection.send_result(msg["id"],
+                               await _apply(hass, connection, msg["modules"], msg["answers"]))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/export",
+        vol.Required("modules"): [str],
+        vol.Optional("answers", default=dict): dict,
+    })
+    @websocket_api.async_response
+    async def ws_export(hass, connection, msg):
+        connection.send_result(msg["id"], export_config(msg["modules"], msg["answers"]))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/import",
+        vol.Required("payload"): dict,
+    })
+    @websocket_api.async_response
+    async def ws_import(hass, connection, msg):
+        try:
+            connection.send_result(msg["id"], import_config(msg["payload"]))
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid", str(err))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({vol.Required("type"): "jarvis_setup/rollback"})
+    @websocket_api.async_response
+    async def ws_rollback(hass, connection, msg):
+        store = _store(hass)
+        state = await store.async_load() or {}
+        snapshot = state.get("snapshot") or {}
+        done = []
+        for action in rollback_plan(snapshot):
+            if action["kind"] == "delete_dashboard":
+                res = await _ws_call(hass, connection, "lovelace/dashboards/delete",
+                                     {"dashboard_id": action["url_path"]})
+                done.append({**action, "outcome": "eliminata" if res and "error" not in res else "manuale"})
+            elif action["kind"] == "restore_options":
+                for entry in hass.config_entries.async_entries():
+                    if entry.entry_id == action["entry_id"]:
+                        hass.config_entries.async_update_entry(
+                            entry, options=action["options"])
+                done.append({**action, "outcome": "opzioni ripristinate"})
+            else:
+                done.append({**action, "outcome": "manuale"})
+        state.pop("snapshot", None)
+        await store.async_save(state)
+        connection.send_result(msg["id"], {"actions": done})
+
+    for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback):
+        websocket_api.async_register_command(hass, handler)
