@@ -213,3 +213,30 @@ def test_waste_config_preserva_chiavi_nascoste():
     assert merged["notify_time"] == "21:00:00"
     values["notify_targets"] = []
     assert validate_waste(values)[1]  # attivo senza destinatari
+
+
+def test_home_doctor_config_preserva_chiavi_nascoste():
+    from jarvis_setup.home_doctor_config import (
+        home_doctor_view, merge_home_doctor_options, validate_home_doctor)
+    current = {"chiave_futura": {"x": 1}, "notify_enabled": True,
+               "notify_targets": ["notify.famiglia"],
+               "weekly_report_day": "6", "weekly_report_time": "10:00:00",
+               "system_cpu_entity": "sensor.cpu"}
+    view = home_doctor_view(current, {"battery_threshold": 15})
+    assert view["battery_threshold"] == 15
+    assert view["weekly_report_time"] == "10:00"
+    assert view["backup_max_age_days"] == 3  # default reale
+    values = {k: v for k, v in view.items() if k != "domain_hours"}
+    values["battery_threshold"] = 25
+    values["system_cpu_entity"] = ""  # torna automatico
+    clean, error = validate_home_doctor(values)
+    assert error is None and clean["system_cpu_entity"] is None
+    assert clean["weekly_report_time"] == "10:00:00"
+    merged = merge_home_doctor_options(current, clean)
+    assert merged["chiave_futura"] == {"x": 1}
+    assert merged["battery_threshold"] == 25
+    values["notify_targets"] = []
+    assert validate_home_doctor(values)[1]  # avvisi senza destinatari
+    values["notify_targets"] = ["notify.famiglia"]
+    values["system_disk_critical"] = 80  # sotto soglia pieno 85
+    assert validate_home_doctor(values)[1]

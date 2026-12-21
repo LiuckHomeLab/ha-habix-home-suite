@@ -1,4 +1,4 @@
-// Habix Home Suite v0.2.1 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.2.2 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -180,6 +180,183 @@ class HabixHomeSuitePanel extends HTMLElement {
       this._wasteSaved = false;
     });
   }
+  async _openDoctor() {
+    this._view = "doctor"; this._doctorError = ""; this._doctorSaved = false;
+    if (!this._doctor) {
+      this._render();
+      try { this._doctor = await this._ws("jarvis_setup/home_doctor/get"); }
+      catch (e) { this._doctorError = String(e.message || e); }
+    }
+    this._render();
+  }
+  async _saveDoctor() {
+    this._doctorBusy = true; this._doctorError = ""; this._doctorSaved = false; this._render();
+    try {
+      this._doctor = await this._ws("jarvis_setup/home_doctor/save",
+        { entry_id: this._doctor.entry_id, values: this._doctor.config });
+      this._doctorSaved = true;
+    } catch (e) { this._doctorError = String(e.message || e); }
+    this._doctorBusy = false; this._render();
+  }
+  _renderDoctor() {
+    const d = this._doctor, c = d?.config || {};
+    const sw = (key) => `<button class="wswitch dswitch ${c[key] ? "on" : ""}" data-dtoggle="${key}" role="switch" aria-checked="${!!c[key]}"><span></span></button>`;
+    const num = (key, unit, min, max) => `<span class="dnum"><input type="number" data-dnum="${key}" value="${c[key] ?? ""}" min="${min}" max="${max}" step="1"><span>${unit}</span></span>`;
+    const targets = (d?.notify_options || []).map(n =>
+      `<label class="wrow"><span>${this._esc(n.name)}</span><input type="checkbox" data-dtarget="${this._esc(n.entity_id)}" ${(c.notify_targets || []).includes(n.entity_id) ? "checked" : ""}></label>`).join("")
+      || `<p class="wdesc">Nessun destinatario disponibile.</p>`;
+    const sensorSelect = (key) => `<select data-dentity="${key}"><option value="">Automatico</option>${(d?.sensor_options || []).map(n =>
+      `<option value="${this._esc(n.entity_id)}" ${c[key] === n.entity_id ? "selected" : ""}>${this._esc(n.name)}</option>`).join("")}</select>`;
+    const dq = (this._doctorQuery || "").trim().toLowerCase();
+    const excluded = c.excluded_entities || [];
+    const entityMatches = (d?.entity_options || [])
+      .filter(n => excluded.includes(n.entity_id) || !dq ||
+        `${n.name} ${n.entity_id}`.toLowerCase().includes(dq))
+      .slice(0, 80);
+    const links = [["⚠️", "Problemi", "Cosa non va, in ordine di importanza. Puoi anche ignorare un problema."],
+      ["🧭", "Setup", "Configurazioni rimaste a metà, da completare."],
+      ["💚", "Salute", "Punteggio della casa e come è cambiato nel tempo."],
+      ["🖥️", "Sistema", "Processore, memoria, disco e temperatura, con lo storico."]]
+      .map(([e, t, s]) => `<button class="dlink" data-dpanel="1"><span class="de">${e}</span><b>${t}</b><span>${s}</span><span class="dgo">Apri ›</span></button>`).join("");
+    const body = !d ? `<div class="wcard">Caricamento configurazione…</div>` : `
+      <div class="wsummary"><span class="wpill">✓ Controlli attivi</span>
+        <span class="wpill">Avvisi solo per problemi nuovi</span>
+        ${c.backup_emergency_kit_confirmed ? `<span class="wpill">✓ Emergency kit confermato</span>`
+          : `<span class="wpill dwarn">⚠️ Emergency kit da confermare</span>`}</div>
+      <section class="wgrid">
+      <div class="wcard dwide"><h2>Vai al pannello Home Doctor</h2>
+        <p class="wdesc">Qui imposti come controllare la casa. Problemi, andamento e dettagli li vedi nel pannello.</p>
+        <div class="dlinks">${links}</div></div>
+      <div class="wcard"><h2>Avvisi</h2><p class="wdesc">Ti avvisiamo solo quando compare un problema nuovo, senza ripetere quelli già noti.</p>
+        <div class="wrow"><span>Avvisa per i nuovi problemi</span>${sw("notify_enabled")}</div>
+        <h3>Chi avvisare</h3>${targets}
+        <div class="wrow"><span>Riepilogo settimanale<small class="dsmall">Punteggio di salute e problemi aperti, una volta a settimana.</small></span>${sw("weekly_report_enabled")}</div>
+        <div class="wrow"><span>Giorno e ora del riepilogo</span><span class="dinline">
+          <select data-dday>${["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"].map((n, i) =>
+            `<option value="${i}" ${String(c.weekly_report_day) === String(i) ? "selected" : ""}>${n}</option>`).join("")}</select>
+          <input type="time" data-dtime value="${c.weekly_report_time}"></span></div>
+        <p class="wdesc">Se gli avvisi sono attivi serve almeno un destinatario.</p></div>
+      <div class="wcard"><h2>Backup</h2><p class="wdesc">Controlliamo che ci sia sempre una copia recente della casa, anche fuori dal sistema.</p>
+        <div class="wrow"><span>Controlla i backup</span>${sw("backup_enabled")}</div>
+        <div class="wrow"><span>Avvisa se l'ultimo backup è più vecchio di</span>${num("backup_max_age_days", "giorni", 0, 365)}</div>
+        <div class="wrow"><span>Richiedi una copia fuori dal sistema<small class="dsmall">Per esempio su Google Drive o su un NAS.</small></span>${sw("backup_offsite_required")}</div>
+        <div class="wrow"><span>Copie minime da conservare<small class="dsmall">0 = nessun minimo richiesto.</small></span>${num("backup_min_retention_copies", "copie", 0, 365)}</div>
+        <div class="wrow"><span>Ho scaricato l'emergency kit<small class="dsmall">E lo conservo fuori dal sistema, per ripristinare i backup cifrati.</small></span>${sw("backup_emergency_kit_confirmed")}</div></div>
+      <div class="wcard"><h2>Quando segnalare un problema</h2><p class="wdesc">Dopo quanto tempo una cosa che non risponde, o che resta ferma, diventa un problema.</p>
+        <div class="wrow"><span>Dispositivo non raggiungibile da</span>${num("unavailable_hours", "ore", 1, 720)}</div>
+        <div class="wrow"><span>Batteria scarica sotto il</span>${num("battery_threshold", "%", 1, 100)}</div>
+        <div class="wrow"><span>Automazione ferma da<small class="dsmall">0 = non segnalarla.</small></span>${num("stale_automation_days", "giorni", 0, 3650)}</div>
+        <div class="wrow"><span>Aggiornamento in attesa da<small class="dsmall">0 = non segnalarlo.</small></span>${num("update_days", "giorni", 0, 365)}</div>
+        <div class="wrow"><span>Segnala integrazioni morte o inutilizzate</span>${sw("unused_integrations_enabled")}</div>
+        <div class="wrow"><span>Segnala installato ma non usato<small class="dsmall">Dal Marketplace.</small></span>${sw("marketplace_unused_enabled")}</div>
+        <details class="ddetails"><summary>Dispositivi da ignorare (${excluded.length})</summary>
+          <p class="wdesc">Non verranno mai segnalati. Cerca e seleziona.</p>
+          <input class="dsearch" id="dExcludedSearch" type="search" placeholder="🔍 Cerca dispositivo…" value="${this._esc(this._doctorQuery || "")}">
+          ${entityMatches.map(n => `<label class="wrow"><span>${this._esc(n.name)}<small class="dsmall">${this._esc(n.entity_id)}</small></span><input type="checkbox" data-dexcluded="${this._esc(n.entity_id)}" ${excluded.includes(n.entity_id) ? "checked" : ""}></label>`).join("")
+            || `<p class="wdesc">Nessun dispositivo corrisponde alla ricerca.</p>`}
+        </details></div>
+      <div class="wcard"><h2>Sistema</h2><p class="wdesc">Avvisa se il sistema resta sotto sforzo troppo a lungo, o se il disco si riempie.</p>
+        <div class="wrow"><span>Monitora le risorse di sistema</span>${sw("system_resources_enabled")}</div>
+        <div class="wrow"><span>Processore sopra il</span>${num("system_cpu_threshold", "%", 50, 100)}</div>
+        <div class="wrow"><span>Memoria sopra il</span>${num("system_ram_threshold", "%", 50, 100)}</div>
+        <div class="wrow"><span>…per almeno<small class="dsmall">Vale per processore e memoria: i picchi brevi non contano.</small></span>${num("system_sustain_minutes", "min", 0, 120)}</div>
+        <div class="wrow"><span>Disco pieno sopra il</span>${num("system_disk_threshold", "%", 50, 100)}</div>
+        <div class="wrow"><span>Disco critico sopra il<small class="dsmall">Segnalato come urgente.</small></span>${num("system_disk_critical", "%", 50, 100)}</div>
+        <div class="wrow"><span>Temperatura processore sopra</span>${num("system_temperature_threshold", "°C", 40, 120)}</div>
+        <details class="ddetails"><summary>Sensori di sistema</summary>
+          <p class="wdesc">Automatici, salvo scelta diversa.</p>
+          <div class="wrow"><span>Processore</span>${sensorSelect("system_cpu_entity")}</div>
+          <div class="wrow"><span>Memoria</span>${sensorSelect("system_ram_entity")}</div>
+          <div class="wrow"><span>Disco</span>${sensorSelect("system_disk_entity")}</div>
+          <div class="wrow"><span>Temperatura</span>${sensorSelect("system_temperature_entity")}</div>
+        </details></div>
+      <div class="wcard dwide"><h2>Controlli aggiuntivi</h2><p class="wdesc">Due controlli che aiutano a non lasciare cose a metà, soprattutto dopo un aggiornamento.</p>
+        <div class="wrow"><span>Setup guidato<small class="dsmall">Segnala le configurazioni incomplete delle integrazioni.</small></span>${sw("setup_check_enabled")}</div>
+        <div class="wrow"><span>Controllo dopo gli aggiornamenti<small class="dsmall">Verifica che dispositivi importanti, plance e card siano ancora a posto.</small></span>${sw("health_check_enabled")}</div>
+        <details class="ddetails"><summary>Tempi diversi per tipo di dispositivo</summary>
+          <p class="wdesc">Facoltativo: 0 significa «usa il tempo generale» impostato sopra.</p>
+          ${(c.domain_hours || []).map(x => `<div class="wrow"><span>${x.label}</span>${num(x.key, "ore", 0, 720)}</div>`).join("")}
+        </details></div>
+      </section>
+      ${this._doctorSaved ? `<div class="wok">✓ Modifiche salvate</div>` : ""}
+      <button class="wsave dsave" id="dSave" ${this._doctorBusy ? "disabled" : ""}>${this._doctorBusy ? "Salvo…" : "Salva modifiche"}</button>
+      <p class="wnote">Le modifiche valgono subito, senza riavviare. I problemi già noti non vengono riavvisati.</p>`;
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
+      .wwrap{max-width:980px;margin:auto;padding:20px}.wtop{display:flex;align-items:center;gap:14px}
+      .wback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
+      .wicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(0,194,255,.28),rgba(124,77,255,.32));display:grid;place-items:center;font-size:28px;flex:none}
+      h1{margin:0;font-size:28px}.wsub{opacity:.65}.wsummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+      .wpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.wpill.dwarn{background:#3a2f10;color:#ffd54f}
+      .admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
+      .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;min-width:0}
+      .dwide{grid-column:1/-1}.wcard h2{margin:0 0 6px;font-size:19px}.wcard h3{margin:16px 0 4px;font-size:15px}
+      .wdesc{opacity:.7;line-height:1.4}.wrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid rgba(127,127,127,.22)}
+      .dsmall{display:block;opacity:.65;margin-top:3px;line-height:1.35}
+      .wswitch{width:52px;height:30px;border-radius:99px;border:0;background:#46525d;position:relative;flex:none;cursor:pointer}
+      .wswitch span{position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#dbe3e9;transition:.15s}
+      .dswitch.on{background:linear-gradient(90deg,#00a6d6,#7c4dff)}.dswitch.on span{left:26px;background:#fff}
+      input[type=time],input[type=number],select{background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:10px;font-size:16px;max-width:190px}
+      input[type=checkbox]{width:22px;height:22px;accent-color:#7c4dff;flex:none}
+      .dnum{display:flex;align-items:center;gap:8px;flex:none}.dnum input{width:74px;text-align:center;padding:10px 6px}.dnum span{opacity:.7;min-width:34px}
+      .dinline{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+      .dlinks{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+      .dlink{background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:14px;color:inherit;text-align:left;cursor:pointer;font:inherit}
+      .dlink .de{font-size:24px}.dlink b{display:block;margin:7px 0 3px;font-size:16px}.dlink span{opacity:.7;font-size:13px;line-height:1.4;display:block}.dlink .dgo{color:#7cc7ff;font-weight:700;margin-top:9px;opacity:1}
+      .ddetails{border-top:1px solid rgba(127,127,127,.22)}.ddetails summary{cursor:pointer;padding:12px 0;font-weight:700}
+      .dsearch{width:100%;background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:11px;font-size:16px}
+      .wsave{position:sticky;bottom:14px;margin-top:16px;border:0;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer}
+      .dsave{background:linear-gradient(90deg,#00a6d6,#7c4dff);color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.4)}
+      .wsave:disabled{opacity:.5}.wnote{opacity:.6;font-size:14px;text-align:center}
+      .wok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
+      .werr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
+      @media(max-width:700px){.wgrid{grid-template-columns:1fr}.dlinks{grid-template-columns:1fr 1fr}.wwrap{padding:14px}h1{font-size:24px}.admin{display:none}input,select{max-width:160px}}
+    </style><main class="wwrap">
+      <div class="wtop"><button class="wback" id="dBack" aria-label="Torna a Habix">‹</button>
+      <div class="wicon">🩺</div><div><h1>Home Doctor</h1><div class="wsub">Habix Home Suite · Sistema</div></div>
+      <span class="admin">Solo amministratori</span></div>
+      ${this._doctorError ? `<div class="werr">⚠️ ${this._esc(this._doctorError)}</div>` : ""}${body}</main>`;
+    const q = s => this.shadowRoot.querySelector(s);
+    q("#dBack").onclick = () => { this._view = "habix"; this._render(); };
+    if (!d) return;
+    this.shadowRoot.querySelectorAll("[data-dpanel]").forEach(b => b.onclick = () => this._navigate("/home-doctor"));
+    if (q("#dSave")) q("#dSave").onclick = () => this._saveDoctor();
+    this.shadowRoot.querySelectorAll("[data-dtoggle]").forEach(b => b.onclick = () => {
+      const k = b.dataset.dtoggle; c[k] = !c[k]; this._doctorSaved = false; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-dnum]").forEach(i => i.onchange = () => {
+      c[i.dataset.dnum] = i.value === "" ? null : Number(i.value); this._doctorSaved = false;
+    });
+    this.shadowRoot.querySelectorAll("[data-dtarget]").forEach(i => i.onchange = () => {
+      const v = i.dataset.dtarget;
+      c.notify_targets = i.checked ? [...new Set([...c.notify_targets, v])]
+        : c.notify_targets.filter(x => x !== v);
+      this._doctorSaved = false;
+    });
+    this.shadowRoot.querySelectorAll("[data-dexcluded]").forEach(i => i.onchange = () => {
+      const v = i.dataset.dexcluded;
+      c.excluded_entities = i.checked ? [...new Set([...c.excluded_entities, v])]
+        : c.excluded_entities.filter(x => x !== v);
+      this._doctorSaved = false; this._render();
+      const det = this.shadowRoot.querySelectorAll(".ddetails")[0];
+      if (det) det.open = true;
+    });
+    this.shadowRoot.querySelectorAll("[data-dentity]").forEach(i => i.onchange = () => {
+      c[i.dataset.dentity] = i.value; this._doctorSaved = false;
+    });
+    if (q("[data-dday]")) q("[data-dday]").onchange = e => { c.weekly_report_day = e.target.value; this._doctorSaved = false; };
+    if (q("[data-dtime]")) q("[data-dtime]").onchange = e => { c.weekly_report_time = e.target.value; this._doctorSaved = false; };
+    const search = q("#dExcludedSearch");
+    if (search) search.oninput = () => {
+      this._doctorQuery = search.value;
+      const pos = search.selectionStart;
+      this._render();
+      const det = this.shadowRoot.querySelectorAll(".ddetails")[0];
+      if (det) det.open = true;
+      const again = this.shadowRoot.querySelector("#dExcludedSearch");
+      if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+    };
+  }
   _renderHabix() {
     const habix = this._data?.habix;
     const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
@@ -324,6 +501,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       this._navigate(b.dataset.open));
     this.shadowRoot.querySelectorAll("[data-config-page]").forEach(b => b.onclick = () => {
       if (b.dataset.configPage === "waste") this._openWaste();
+      if (b.dataset.configPage === "home_doctor") this._openDoctor();
     });
     const search = q("#search");
     if (search) search.oninput = () => {
@@ -337,6 +515,7 @@ class HabixHomeSuitePanel extends HTMLElement {
   _render() {
     if (this._view === "habix") return this._renderHabix();
     if (this._view === "waste") return this._renderWaste();
+    if (this._view === "doctor") return this._renderDoctor();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -461,6 +640,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-2-1";
+const PANEL_TAG = "habix-home-suite-panel-0-2-2";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

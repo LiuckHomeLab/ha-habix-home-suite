@@ -17,6 +17,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORE_KEY, STORE_VERSION
+from .home_doctor_config import (
+    HOME_DOCTOR_DOMAIN,
+    home_doctor_view,
+    merge_home_doctor_options,
+    validate_home_doctor,
+)
 from .waste_config import (
     WASTE_DOMAIN,
     merge_waste_options,
@@ -317,8 +323,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             return next((e for e in entries if e.entry_id == entry_id), None)
         return entries[0] if entries else None
 
-    def _waste_payload(entry):
-        entries = hass.config_entries.async_entries(WASTE_DOMAIN)
+    def _notify_options():
         notify = []
         for state in hass.states.async_all("notify"):
             notify.append({"entity_id": state.entity_id,
@@ -329,6 +334,11 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             eid = f"notify.{name}"
             if eid not in known and name not in ("send_message", "persistent_notification"):
                 notify.append({"entity_id": eid, "name": eid})
+        return sorted(notify, key=lambda n: n["name"].lower())
+
+    def _waste_payload(entry):
+        entries = hass.config_entries.async_entries(WASTE_DOMAIN)
+        notify = _notify_options()
         view = waste_view(dict(entry.options), dict(entry.data)) if entry else {}
         # Prossima raccolta dal sensore Waste, se presente.
         for state in hass.states.async_all("sensor"):
@@ -341,7 +351,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
                 "title": entry.title if entry else None,
                 "entries": [{"entry_id": e.entry_id, "title": e.title} for e in entries],
                 "config": view,
-                "notify_options": sorted(notify, key=lambda n: n["name"].lower())}
+                "notify_options": notify}
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({
@@ -381,6 +391,67 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             entry, options=merge_waste_options(dict(entry.options), clean))
         connection.send_result(msg["id"], {**_waste_payload(entry), "saved": True})
 
+
+    def _home_doctor_entry(entry_id):
+        entries = hass.config_entries.async_entries(HOME_DOCTOR_DOMAIN)
+        if entry_id:
+            return next((e for e in entries if e.entry_id == entry_id), None)
+        return entries[0] if entries else None
+
+    def _home_doctor_payload(entry):
+        def options(domain=None):
+            states = hass.states.async_all(domain) if domain else hass.states.async_all()
+            return sorted(
+                ({"entity_id": st.entity_id,
+                  "name": st.attributes.get("friendly_name") or st.entity_id}
+                 for st in states),
+                key=lambda n: n["name"].lower())
+        return {"entry_id": entry.entry_id if entry else None,
+                "title": entry.title if entry else None,
+                "config": home_doctor_view(dict(entry.options), dict(entry.data)) if entry else {},
+                "notify_options": _notify_options(),
+                "sensor_options": options("sensor"),
+                "entity_options": options()}
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/home_doctor/get",
+        vol.Optional("entry_id"): str,
+    })
+    @websocket_api.async_response
+    async def ws_home_doctor_get(hass, connection, msg):
+        entry = _home_doctor_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Home Doctor non configurata.")
+            return
+        connection.send_result(msg["id"], _home_doctor_payload(entry))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/home_doctor/save",
+        vol.Optional("entry_id"): str,
+        vol.Required("values"): dict,
+    })
+    @websocket_api.async_response
+    async def ws_home_doctor_save(hass, connection, msg):
+        entry = _home_doctor_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Home Doctor non configurata.")
+            return
+        clean, error = validate_home_doctor(msg["values"])
+        if error:
+            connection.send_error(msg["id"], "invalid", error)
+            return
+        # Solo le chiavi mostrate cambiano; l'update listener Home
+        # Doctor ricarica l'integrazione, senza riavvio.
+        hass.config_entries.async_update_entry(
+            entry, options=merge_home_doctor_options(dict(entry.options), clean))
+        connection.send_result(
+            msg["id"], {**_home_doctor_payload(entry), "saved": True})
+
     for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback,
-                    ws_waste_get, ws_waste_save):
+                    ws_waste_get, ws_waste_save,
+                    ws_home_doctor_get, ws_home_doctor_save):
         websocket_api.async_register_command(hass, handler)

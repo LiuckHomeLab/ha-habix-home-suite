@@ -199,7 +199,7 @@ HABIX_INTEGRATIONS: list[dict[str, Any]] = [
      "description": "Irrigazione, acqua casa, sale, consumi e perdite."},
     {"domain": "home_doctor", "name": "Home Doctor", "category": "sistema",
      "icon": "🩺", "subtitle": "Salute del sistema", "requires_config": True,
-     "open_path": "/home-doctor",
+     "config_page": "home_doctor", "open_path": "/home-doctor",
      "description": "Problemi, setup guidato, backup e risorse."},
     {"domain": "jarvis_cards", "name": "Jarvis Cards", "category": "sistema",
      "icon": "🃏", "subtitle": "Card plance", "requires_config": False,
