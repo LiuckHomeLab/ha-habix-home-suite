@@ -688,6 +688,38 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             _LOGGER.debug("Seed Smart Basket non letto", exc_info=True)
         return found[0] if found else {}
 
+    def _water_master_entity(entry):
+        """Switch generale Water: il valore vero vive nello Store
+        dell'integrazione, non in config (master_enabled in config è
+        solo il default iniziale e viene sovrascritto allo startup)."""
+        try:
+            from homeassistant.helpers import entity_registry as er
+            registry = er.async_get(hass)
+            entity_id = registry.async_get_entity_id(
+                "switch", "giardino", "giardino_irrigazione_automatica")
+            if entity_id:
+                return entity_id
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Switch master Water non trovato", exc_info=True)
+        return None
+
+    def _water_master_state(entry):
+        entity_id = _water_master_entity(entry)
+        state = hass.states.get(entity_id) if entity_id else None
+        if state is not None and state.state in ("on", "off"):
+            return state.state == "on"
+        cfg = {**entry.data, **entry.options}
+        return bool(cfg.get("master_enabled", True))
+
+    def _suite_config(page, entry, seed, users):
+        kind = _suite_kind(entry) if page == "appliance" else None
+        config = suite_view(
+            page, dict(entry.data), dict(entry.options), seed=seed,
+            kind=kind, admin_ids=[u["id"] for u in users if u["is_admin"]])
+        if page == "water":
+            config["master_enabled"] = _water_master_state(entry)
+        return config
+
     async def _suite_payload(page, entry):
         users = await _suite_users()
         kind = _suite_kind(entry) if page == "appliance" else None
@@ -712,7 +744,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             cfg = {**entry.data, **entry.options}
             summary = [f"✓ {len(cfg.get('zones') or [])} zone · "
                        f"{len(cfg.get('schedules') or [])} orari",
-                       "Generale acceso" if cfg.get("master_enabled", True)
+                       "Generale acceso" if _water_master_state(entry)
                        else "Generale spento"]
         elif page == "appliance":
             count = sum(1 for e in entries if e["kind"] != "home")
@@ -723,10 +755,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             "kind": kind, "entries": entries, "summary": summary,
             "meta": SUITE_PAGES[page],
             "schema": suite_schema(page, kind),
-            "config": suite_view(
-                page, dict(entry.data), dict(entry.options), seed=seed,
-                kind=kind,
-                admin_ids=[u["id"] for u in users if u["is_admin"]]),
+            "config": _suite_config(page, entry, seed, users),
             "notify_options": _notify_options(),
             "entity_options": _entity_options(),
             "users": users,
@@ -783,15 +812,39 @@ def async_register_websocket(hass: HomeAssistant) -> None:
                             msg["id"], "invalid",
                             "Questo climatizzatore è già seguito.")
                         return
+            if _page == "fracarro":
+                for other in _suite_entries(_page):
+                    if other.entry_id != entry.entry_id and \
+                            other.data.get("host") == clean.get("host"):
+                        connection.send_error(
+                            msg["id"], "invalid",
+                            "Un'altra centrale usa già questo indirizzo.")
+                        return
+            master_wanted = clean.get("master_enabled") \
+                if _page == "water" else None
             options, data_updates = suite_merge(
                 _page, dict(entry.data), dict(entry.options), clean, kind=kind)
             updates = {"options": options}
+            if _page == "fracarro" and data_updates.get("host"):
+                updates["unique_id"] = data_updates["host"]
+                updates["title"] = \
+                    f"Fracarro Defender ({data_updates['host']})"
             if data_updates:
                 updates["data"] = {**entry.data, **data_updates}
             if _page == "appliance" and clean.get("name"):
                 updates["title"] = clean["name"]
                 if kind == "climate" and clean.get("climate_entity"):
                     updates["unique_id"] = f"climate:{clean['climate_entity']}"
+            # Generale Water prima del salvataggio: il reload dell'entry
+            # renderebbe lo switch momentaneamente non disponibile.
+            if _page == "water" and master_wanted is not None and \
+                    master_wanted != _water_master_state(entry):
+                entity_id = _water_master_entity(entry)
+                if entity_id:
+                    await hass.services.async_call(
+                        "switch",
+                        "turn_on" if master_wanted else "turn_off",
+                        {"entity_id": entity_id}, blocking=True)
             hass.config_entries.async_update_entry(entry, **updates)
             connection.send_result(
                 msg["id"], {**await _suite_payload(_page, entry),
