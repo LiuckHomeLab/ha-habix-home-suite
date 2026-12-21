@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.7 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.8 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -150,6 +150,15 @@ class HabixHomeSuitePanel extends HTMLElement {
         <div class="wchips">${chips("bin_return_types")}</div>
         <div class="wrow"><span>Promemoria ritiro</span>${sw("bin_return_reminder_enabled")}</div>
         <div class="wrow"><span>Orario promemoria</span><input type="time" data-wtime="bin_return_reminder_time" value="${c.bin_return_reminder_time}"></div></div>
+      <div class="wcard"><h2>👶 Pannolini</h2><p class="wdesc">Promemoria extra per il sacco dei pannolini, nei giorni in cui il tuo comune lo ritira.</p>
+        <div class="wrow"><span>Promemoria pannolini</span>${sw("diapers_enabled")}</div>
+        ${c.diapers_enabled ? `
+        <h3>Puoi metterli fuori con…</h3>
+        <div class="wchips">${chips("diapers_types")}</div>
+        <div class="wrow"><span>Nota sul sacco <small class="dsmall">(facoltativa, mostrata in card e notifica)</small></span></div>
+        <input type="text" class="wtext" data-wtext="diapers_note" maxlength="120" placeholder="Es. Sacco dedicato accanto al bidone" value="${this._esc(c.diapers_note || "")}">
+        <div class="wrow"><span>Conferma «fuori» separata</span>${sw("diapers_confirm_enabled")}</div>
+        <p class="wdesc">⚠️ Le regole cambiano da comune a comune: verifica sul calendario ufficiale quali raccolte accettano i pannolini e se serve un sacco dedicato.</p>` : `<p class="wdesc">Spento: nessuna traccia in card e notifiche.</p>`}</div>
       <div class="wcard"><h2>Calendario</h2><p class="wdesc">Se il comune cambia le date, te lo segnaliamo con le differenze.</p>
         <div class="wrow"><span>Avvisa se cambia il calendario</span>${sw("calendar_change_notify_enabled")}</div>
         <div class="wrow"><span>Comune e zona</span><button class="wlink" id="wComune">${this._esc(c.comune)}${c.zona ? " · " + this._esc(c.zona) : ""} ›</button></div></div>
@@ -170,6 +179,8 @@ class HabixHomeSuitePanel extends HTMLElement {
       .wswitch{width:52px;height:30px;border-radius:99px;border:0;background:#46525d;position:relative;flex:none;cursor:pointer}
       .wswitch span{position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#dbe3e9;transition:.15s}
       .wswitch.on{background:#f5b301}.wswitch.on span{left:26px;background:#111}
+      .wtext{width:100%;box-sizing:border-box;background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:11px;font-size:15px;margin:4px 0 8px}
+      .dsmall{display:block;opacity:.65;font-size:12.5px;margin-top:2px}
       input[type=time],select{background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:10px;font-size:16px}
       input[type=checkbox]{width:22px;height:22px;accent-color:#f5b301}
       .wchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.wchip{padding:9px 12px;border:0;border-radius:99px;background:rgba(127,127,127,.25);color:inherit;cursor:pointer;font-size:14px}
@@ -198,6 +209,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       this._wasteSaved = false; this._render();
     });
     this.shadowRoot.querySelectorAll("[data-wtime]").forEach(i => i.onchange = () => { c[i.dataset.wtime] = i.value; this._wasteSaved = false; });
+    this.shadowRoot.querySelectorAll("[data-wtext]").forEach(i => i.oninput = () => { c[i.dataset.wtext] = i.value; this._wasteSaved = false; });
     this.shadowRoot.querySelectorAll("[data-wtarget]").forEach(i => i.onchange = () => {
       const [k, v] = i.dataset.wtarget.split(/:(.+)/);
       c[k] = i.checked ? [...new Set([...c[k], v])] : c[k].filter(x => x !== v);
@@ -1280,6 +1292,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-7";
+const PANEL_TAG = "habix-home-suite-panel-0-3-8";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

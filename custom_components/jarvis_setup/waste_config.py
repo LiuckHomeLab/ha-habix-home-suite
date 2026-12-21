@@ -27,6 +27,8 @@ SHOWN_KEYS = (
     "bin_out_types", "bin_reminder_enabled", "bin_reminder_time",
     "bin_return_types", "bin_return_reminder_enabled",
     "bin_return_reminder_time", "bin_reminder_targets",
+    "diapers_enabled", "diapers_types", "diapers_note",
+    "diapers_confirm_enabled",
 )
 
 _DEFAULTS: dict[str, Any] = {
@@ -42,6 +44,11 @@ _DEFAULTS: dict[str, Any] = {
     "bin_return_reminder_enabled": False,
     "bin_return_reminder_time": "19:00:00",
     "bin_reminder_targets": [],
+    # Pannolini: spenti di default, nessuna raccolta preselezionata.
+    "diapers_enabled": False,
+    "diapers_types": [],
+    "diapers_note": "",
+    "diapers_confirm_enabled": True,
 }
 
 
@@ -85,6 +92,11 @@ def waste_view(options: dict, data: dict) -> dict[str, Any]:
         "bin_return_reminder_time": _time(
             _effective(options, data, "bin_return_reminder_time"), "19:00:00"),
         "bin_reminder_targets": list(_effective(options, data, "bin_reminder_targets") or []),
+        "diapers_enabled": bool(_effective(options, data, "diapers_enabled")),
+        "diapers_types": [t for t in (_effective(options, data, "diapers_types") or []) if t in WASTE_TYPES],
+        "diapers_note": str(_effective(options, data, "diapers_note") or ""),
+        "diapers_confirm_enabled": bool(
+            _effective(options, data, "diapers_confirm_enabled")),
         "comune": _effective(options, data, "comune") or "",
         "zona": _effective(options, data, "zona") or "",
         "calendario": _effective(options, data, "calendario") or "",
@@ -118,7 +130,8 @@ def validate_waste(values: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
     clean: dict[str, Any] = {}
     for key in ("notify_enabled", "notify_when_empty",
                 "calendar_change_notify_enabled", "bin_reminder_enabled",
-                "bin_return_reminder_enabled"):
+                "bin_return_reminder_enabled", "diapers_enabled",
+                "diapers_confirm_enabled"):
         if not isinstance(values.get(key), bool):
             return {}, "Interruttori non validi."
         clean[key] = values[key]
@@ -132,11 +145,19 @@ def validate_waste(values: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
         if targets is None:
             return {}, "Destinatari non validi."
         clean[key] = targets
-    for key in ("bin_out_types", "bin_return_types"):
+    for key in ("bin_out_types", "bin_return_types", "diapers_types"):
         types = values.get(key)
         if not isinstance(types, list) or any(t not in WASTE_TYPES for t in types):
             return {}, "Tipi di rifiuto non validi."
         clean[key] = [t for t in WASTE_TYPES if t in types]
+    note = values.get("diapers_note")
+    if note is None:
+        note = ""
+    if not isinstance(note, str) or len(note.strip()) > 120:
+        return {}, "Nota pannolini non valida."
+    clean["diapers_note"] = note.strip()
+    if clean["diapers_enabled"] and not clean["diapers_types"]:
+        return {}, "Scegli con quali raccolte puoi mettere fuori i pannolini."
     if clean["notify_enabled"] and not clean["notify_targets"]:
         return {}, "Scegli chi avvisare la sera prima."
     if (clean["bin_reminder_enabled"] or clean["bin_return_reminder_enabled"]) \

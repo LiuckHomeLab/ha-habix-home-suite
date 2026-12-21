@@ -225,7 +225,8 @@ def test_waste_config_preserva_chiavi_nascoste():
         "calendar_change_notify_enabled", "bin_out_types",
         "bin_reminder_enabled", "bin_reminder_time", "bin_return_types",
         "bin_return_reminder_enabled", "bin_return_reminder_time",
-        "bin_reminder_targets")}
+        "bin_reminder_targets", "diapers_enabled", "diapers_types",
+        "diapers_note", "diapers_confirm_enabled")}
     values["notify_time"] = "21:00"
     clean, error = validate_waste(values)
     assert error is None and clean["notify_time"] == "21:00:00"
@@ -235,6 +236,18 @@ def test_waste_config_preserva_chiavi_nascoste():
     assert merged["notify_time"] == "21:00:00"
     values["notify_targets"] = []
     assert validate_waste(values)[1]  # attivo senza destinatari
+    # Pannolini: spenti di default; attivi senza raccolte = errore.
+    assert view["diapers_enabled"] is False and view["diapers_types"] == []
+    values["notify_targets"] = ["notify.famiglia"]
+    values["diapers_enabled"] = True
+    assert validate_waste(values)[1]
+    values["diapers_types"] = ["secco", "umido"]
+    values["diapers_note"] = " Sacco dedicato "
+    clean, error = validate_waste(values)
+    assert error is None and clean["diapers_note"] == "Sacco dedicato"
+    merged = merge_waste_options(current, clean)
+    assert set(merged["diapers_types"]) == {"secco", "umido"}
+    assert merged["chiave_futura"] == {"x": 1}
 
 
 def test_home_doctor_config_preserva_chiavi_nascoste():
