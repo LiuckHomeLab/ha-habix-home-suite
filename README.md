@@ -67,3 +67,11 @@ viene rinominata automaticamente. Il pannello si apre da
 funzionare (nascosto dalla barra laterale). Il repository è stato
 rinominato in `ha-habix-home-suite`: stesso repository, aggiornamenti
 Marketplace e cronologia preservati.
+
+
+## Raccolta rifiuti
+
+La pagina Rifiuti configura anche pannolini ed ecocentro: orari
+automatici dal PDF Waste Collection Calendar oppure manuali, sezione
+collassabile nella modale raccolte, centro principale e avviso se gli
+orari cambiano.

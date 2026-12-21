@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.8 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.9 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -159,6 +159,30 @@ class HabixHomeSuitePanel extends HTMLElement {
         <input type="text" class="wtext" data-wtext="diapers_note" maxlength="120" placeholder="Es. Sacco dedicato accanto al bidone" value="${this._esc(c.diapers_note || "")}">
         <div class="wrow"><span>Conferma «fuori» separata</span>${sw("diapers_confirm_enabled")}</div>
         <p class="wdesc">⚠️ Le regole cambiano da comune a comune: verifica sul calendario ufficiale quali raccolte accettano i pannolini e se serve un sacco dedicato.</p>` : `<p class="wdesc">Spento: nessuna traccia in card e notifiche.</p>`}</div>
+
+      <div class="wcard"><h2>🏭 Ecocentro</h2><p class="wdesc">Orari dal calendario del tuo comune, quando leggibili. Solo nella modale delle prossime raccolte, in una sezione collassabile chiusa di default: mai nella card di tutti i giorni.</p>
+        <h3>Origine orari</h3>
+        <div class="wseg">
+          <button type="button" class="${c.ecocentro_mode !== "manual" ? "on" : ""}" data-wmode="auto">Automatico</button>
+          <button type="button" class="${c.ecocentro_mode === "manual" ? "on" : ""}" data-wmode="manual">Manuale</button>
+        </div>
+        <p class="wdesc">${c.ecocentro_mode === "manual"
+          ? "Inserisci tu giorni e orari: restano finché non li cambi, anche se esce un nuovo calendario. Il manuale vince sempre."
+          : "Letti dall’ultima pagina del PDF già usato per le raccolte. Se il formato cambia, restano gli ultimi validi e compare un avviso in Repairs."}</p>
+        ${c.ecocentro_mode === "manual" ? `
+        <div class="wrow"><span>Nome centro</span></div>
+        <input type="text" class="wtext" data-wtext="ecocentro_manual_name" maxlength="120" placeholder="Es. Ecocentro Mozzecane" value="${this._esc(c.ecocentro_manual_name || "")}">
+        <div class="wrow"><span>Indirizzo <small class="dsmall">(facoltativo)</small></span></div>
+        <input type="text" class="wtext" data-wtext="ecocentro_manual_address" maxlength="200" placeholder="Es. Via I Maggio" value="${this._esc(c.ecocentro_manual_address || "")}">
+        <div class="wrow"><span>Orari <small class="dsmall">(una riga per fascia, separata da ;)</small></span></div>
+        <input type="text" class="wtext" data-wtext="ecocentro_manual_schedule" maxlength="500" placeholder="Mar, Gio 14:00-17:00; Sab 09:00-12:00, 14:00-17:00" value="${this._esc(c.ecocentro_manual_schedule || "")}">
+        <div class="wrow"><span>Nota <small class="dsmall">(facoltativa)</small></span></div>
+        <input type="text" class="wtext" data-wtext="ecocentro_manual_note" maxlength="200" placeholder="Es. Documento di identità richiesto" value="${this._esc(c.ecocentro_manual_note || "")}">` : `
+        <div class="wrow"><span>Centro principale <small class="dsmall">(solo se il calendario ne contiene più d’uno; nome esatto, facoltativo)</small></span></div>
+        <input type="text" class="wtext" data-wtext="ecocentro_primary" maxlength="120" placeholder="Nessuna scelta = primo centro riconosciuto" value="${this._esc(c.ecocentro_primary || "")}">`}
+        <div class="wrow"><span>Mostra nella modale raccolte</span>${sw("ecocentro_show")}</div>
+        <div class="wrow"><span>Avvisa se gli orari cambiano</span>${sw("ecocentro_change_notify_enabled")}</div>
+        <p class="wdesc">Senza orari riconosciuti né manuali, la sezione ecocentro non compare nella modale.</p></div>
       <div class="wcard"><h2>Calendario</h2><p class="wdesc">Se il comune cambia le date, te lo segnaliamo con le differenze.</p>
         <div class="wrow"><span>Avvisa se cambia il calendario</span>${sw("calendar_change_notify_enabled")}</div>
         <div class="wrow"><span>Comune e zona</span><button class="wlink" id="wComune">${this._esc(c.comune)}${c.zona ? " · " + this._esc(c.zona) : ""} ›</button></div></div>
@@ -183,6 +207,9 @@ class HabixHomeSuitePanel extends HTMLElement {
       .dsmall{display:block;opacity:.65;font-size:12.5px;margin-top:2px}
       input[type=time],select{background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:10px;font-size:16px}
       input[type=checkbox]{width:22px;height:22px;accent-color:#f5b301}
+      .wseg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+      .wseg button{border:1px solid rgba(127,127,127,.45);background:transparent;color:inherit;border-radius:14px;padding:11px;font:inherit;font-weight:700;cursor:pointer}
+      .wseg button.on{background:#f5b301;border-color:#f5b301;color:#111}
       .wchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.wchip{padding:9px 12px;border:0;border-radius:99px;background:rgba(127,127,127,.25);color:inherit;cursor:pointer;font-size:14px}
       .wchip.on{background:#f5b301;color:#111;font-weight:700}.wlink{border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer;font-size:15px}
       .wsave{position:sticky;bottom:14px;margin-top:16px;background:#f5b301;color:#111;border:0;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer}
@@ -202,6 +229,9 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#wSave")) q("#wSave").onclick = () => this._saveWaste();
     this.shadowRoot.querySelectorAll("[data-wtoggle]").forEach(b => b.onclick = () => {
       const k = b.dataset.wtoggle; c[k] = !c[k]; this._wasteSaved = false; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-wmode]").forEach(b => b.onclick = () => {
+      c.ecocentro_mode = b.dataset.wmode; this._wasteSaved = false; this._render();
     });
     this.shadowRoot.querySelectorAll("[data-wchip]").forEach(b => b.onclick = () => {
       const [k, v] = b.dataset.wchip.split(":");
@@ -1292,6 +1322,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-8";
+const PANEL_TAG = "habix-home-suite-panel-0-3-9";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

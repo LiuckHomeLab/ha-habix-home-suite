@@ -226,7 +226,11 @@ def test_waste_config_preserva_chiavi_nascoste():
         "bin_reminder_enabled", "bin_reminder_time", "bin_return_types",
         "bin_return_reminder_enabled", "bin_return_reminder_time",
         "bin_reminder_targets", "diapers_enabled", "diapers_types",
-        "diapers_note", "diapers_confirm_enabled")}
+        "diapers_note", "diapers_confirm_enabled",
+        "ecocentro_mode", "ecocentro_show", "ecocentro_primary",
+        "ecocentro_change_notify_enabled", "ecocentro_manual_name",
+        "ecocentro_manual_address", "ecocentro_manual_schedule",
+        "ecocentro_manual_note")}
     values["notify_time"] = "21:00"
     clean, error = validate_waste(values)
     assert error is None and clean["notify_time"] == "21:00:00"
@@ -247,6 +251,17 @@ def test_waste_config_preserva_chiavi_nascoste():
     assert error is None and clean["diapers_note"] == "Sacco dedicato"
     merged = merge_waste_options(current, clean)
     assert set(merged["diapers_types"]) == {"secco", "umido"}
+    assert merged["chiave_futura"] == {"x": 1}
+    # Ecocentro: automatico di default; manuale richiede orari validi.
+    assert view["ecocentro_mode"] == "auto" and view["ecocentro_show"] is True
+    values["ecocentro_mode"] = "manual"
+    assert validate_waste(values)[1]
+    values["ecocentro_manual_schedule"] = (
+        "Mar, Gio 14:00-17:00; Sab 09:00-12:00, 14:00-17:00")
+    clean, error = validate_waste(values)
+    assert error is None and clean["ecocentro_mode"] == "manual"
+    merged = merge_waste_options(current, clean)
+    assert merged["ecocentro_manual_schedule"].startswith("Mar, Gio")
     assert merged["chiave_futura"] == {"x": 1}
 
 
