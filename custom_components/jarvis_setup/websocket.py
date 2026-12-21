@@ -163,7 +163,10 @@ async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
     """Chiama un handler websocket interno; None se non disponibile."""
     handlers = hass.data.get(websocket_api.DOMAIN, {})
     handler = handlers.get(msg_type) if isinstance(handlers, dict) else None
-    if handler is None:
+    # HA recente registra (handler, schema): estrai la callable.
+    if isinstance(handler, (tuple, list)):
+        handler = handler[0] if handler else None
+    if not callable(handler):
         return None
     result: dict[str, Any] = {}
 
@@ -341,17 +344,42 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         return entries[0] if entries else None
 
     def _notify_options():
+        # Solo destinatari veri e leggibili: niente citofono, assistenti
+        # vocali o servizi tecnici; mai entity_id grezzi come nome.
+        technical = ("doorbell", "google_assistant", "persistent_notification",
+                     "send_message")
+        def pretty(entity_id, friendly=None):
+            if friendly and not friendly.startswith("notify."):
+                return friendly
+            slug = entity_id.split(".", 1)[-1]
+            slug = slug.removeprefix("mobile_app_")
+            words = [w for w in slug.split("_") if w and not w.isalnum()
+                     or w.isalpha()]
+            return " ".join(words).capitalize() or entity_id
         notify = []
         for state in hass.states.async_all("notify"):
+            friendly = state.attributes.get("friendly_name")
+            hay = f"{state.entity_id} {friendly or ''}".lower()
+            if any(x in hay for x in technical):
+                continue
             notify.append({"entity_id": state.entity_id,
-                           "name": state.attributes.get("friendly_name") or state.entity_id})
-        # Servizi notify senza entità (gruppi legacy) restano scegliibili.
+                           "name": pretty(state.entity_id, friendly)})
+        # Servizi notify senza entità (gruppi) restano scegliibili se
+        # sono gruppi/telefoni, non servizi tecnici.
         known = {n["entity_id"] for n in notify}
         for name in hass.services.async_services().get("notify", {}):
             eid = f"notify.{name}"
-            if eid not in known and name not in ("send_message", "persistent_notification"):
-                notify.append({"entity_id": eid, "name": eid})
-        return sorted(notify, key=lambda n: n["name"].lower())
+            if eid in known or any(x in name for x in technical):
+                continue
+            if name.startswith("mobile_app_") or "_" not in name:
+                notify.append({"entity_id": eid, "name": pretty(eid)})
+        # Dedup per nome leggibile (entità e servizio dello stesso telefono).
+        seen, out = set(), []
+        for n in sorted(notify, key=lambda n: n["name"].lower()):
+            if n["name"].lower() in seen:
+                continue
+            seen.add(n["name"].lower()); out.append(n)
+        return out
 
     def _waste_payload(entry):
         entries = hass.config_entries.async_entries(WASTE_DOMAIN)

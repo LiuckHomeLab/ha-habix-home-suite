@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.2 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.3 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -164,7 +164,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       .wicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;display:grid;place-items:center;font-size:28px;flex:none}.wicon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.wsub{opacity:.65}.wsummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .wpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
-      .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}
+      .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{min-width:0}.wrow>span,.wrow>label{min-width:0;overflow-wrap:anywhere}.wrow input[type=time]{flex:none;max-width:46%}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}
       .wcard h2{margin:0 0 6px;font-size:19px}.wcard h3{margin:16px 0 4px;font-size:15px}
       .wdesc{opacity:.7;line-height:1.4}.wrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid rgba(127,127,127,.22)}
       .wswitch{width:52px;height:30px;border-radius:99px;border:0;background:#46525d;position:relative;flex:none;cursor:pointer}
@@ -178,7 +178,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       .wsave:disabled{opacity:.5}.wnote{opacity:.6;font-size:14px;text-align:center}
       .wok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
       .werr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
-      @media(max-width:700px){.wgrid{grid-template-columns:1fr}.wwrap{padding:14px}h1{font-size:24px}}
+      @media(max-width:700px){.wgrid{grid-template-columns:minmax(0,1fr)}.wwrap{padding:14px}h1{font-size:24px}.wrow{gap:10px}}
     </style><main class="wwrap">
       <div class="wtop"><button class="wback" id="wBack" aria-label="Torna a Habix">‹</button>
       <div class="wicon">${this._logo("serit_rifiuti")}</div><div><h1>Raccolta rifiuti</h1><div class="wsub">Habix Home Suite · Casa quotidiana</div></div></div>
@@ -313,7 +313,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       h1{margin:0;font-size:28px}.wsub{opacity:.65}.wsummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .wpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.wpill.dwarn{background:#3a2f10;color:#ffd54f}
       .admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
-      .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;min-width:0}
+      .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{min-width:0}.wrow>span,.wrow>label{min-width:0;overflow-wrap:anywhere}.wrow input[type=time]{flex:none;max-width:46%}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;min-width:0}
       .dwide{grid-column:1/-1}.wcard h2{margin:0 0 6px;font-size:19px}.wcard h3{margin:16px 0 4px;font-size:15px}
       .wdesc{opacity:.7;line-height:1.4}.wrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid rgba(127,127,127,.22)}
       .dsmall{display:block;opacity:.65;margin-top:3px;line-height:1.35}
@@ -767,7 +767,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       h1{margin:0;font-size:28px}.ssub{opacity:.65}.sadmin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
       .ssummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .spill{background:rgba(67,160,71,.18);color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
-      .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+      .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.scard{min-width:0}.slabel{min-width:0;overflow-wrap:anywhere}
       .scard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;margin-top:14px}
       .sgrid .scard{margin-top:0}
       .scard h2{margin:0 0 6px;font-size:19px}.sdesc{opacity:.7;line-height:1.45}
@@ -796,7 +796,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       .ssave:disabled{opacity:.5}.snote{opacity:.6;font-size:14px;text-align:center}
       .sok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
       .serr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
-      @media(max-width:700px){.sgrid{grid-template-columns:1fr}.swrap{padding:14px}h1{font-size:24px}.sadmin{display:none}input,select{max-width:52%}}
+      @media(max-width:700px){.sgrid{grid-template-columns:minmax(0,1fr)}.swrap{padding:14px}h1{font-size:24px}.sadmin{display:none}input,select{max-width:52%}}
     </style><main class="swrap">
       <div class="stop"><button class="sback" id="sBack" aria-label="Torna a Habix">‹</button>
       <div class="sicon">${this._logo(meta.domain) || meta.icon}</div>
@@ -1130,10 +1130,13 @@ class HabixHomeSuitePanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-open]").forEach(b => b.onclick = () =>
       this._navigate(b.dataset.open));
     this.shadowRoot.querySelectorAll("[data-config-page]").forEach(b => b.onclick = () => {
-      if (b.dataset.configPage === "waste") this._openWaste();
-      if (b.dataset.configPage === "home_doctor") this._openDoctor();
-      if (b.dataset.configPage === "indici") this._openIndici();
-      if (b.dataset.configPage === "reminder") this._openReminder();
+      const page = b.dataset.configPage;
+      if (page === "waste") this._openWaste();
+      else if (page === "home_doctor") this._openDoctor();
+      else if (page === "indici") this._openIndici();
+      else if (page === "reminder") this._openReminder();
+      else if (page === "jarvis_cards") { this._view = "jarvis_cards"; this._render(); }
+      else this._openSuite(page);
     });
     const search = q("#search");
     if (search) search.oninput = () => {
@@ -1163,25 +1166,26 @@ class HabixHomeSuitePanel extends HTMLElement {
         <div class="card"><h3>🏠 Home Assistant</h3><p>${this._esc(d.location_name || "Casa")} · versione ${this._esc(d.ha_version)}</p></div>
         <div class="card"><h3>👥 Utenti e persone</h3><p>${(d.users || []).map(u => this._esc(u.name) + (u.is_admin ? " (admin)" : "")).join(", ") || "—"}</p><p class="muted">${(d.persons || []).length} persone rilevate</p></div>
         <div class="card"><h3>💾 Backup</h3><p>${d.backup?.last_success ? "Ultimo riuscito: " + this._esc(d.backup.last_success) : "⚠️ Nessun backup riuscito rilevato"}</p></div>
-        <div class="card"><h3>🧩 Integrazioni Habix</h3><p>${(d.configured_domains || []).filter(x => /smart_basket|reminder_hub|home_doctor|fracarro|caleffi|serit|giardino|indici|appliance|jarvis_cards/.test(x)).join(", ") || "nessuna ancora"}</p></div>
+        <div class="card"><h3>🧩 Integrazioni Habix</h3><p>${(d.configured_domains || []).filter(x => /smart_basket|reminder_hub|home_doctor|fracarro|caleffi|serit|giardino|indici|appliance|jarvis_cards/.test(x)).map(x => ({smart_basket:"Smart Basket",reminder_hub:"Reminder Hub",home_doctor:"Home Doctor",fracarro_defender:"Fracarro Defender",caleffi_code:"Caleffi CODE",serit_rifiuti:"Waste Collection Calendar",giardino:"Water & Garden Control",indici_energia:"Indici Energia",appliance_monitor:"Appliance Monitor",jarvis_cards:"Jarvis Cards"}[x] || x)).join(", ") || "nessuna ancora"}</p></div>
       </div>`;
     } else if (this._step === 1) {
       body += `<div class="grid">` + Object.entries(this._data.modules).map(([key, m]) => `
         <button class="mod ${this._modules.has(key) ? "on" : ""}" data-mod="${key}">
-          <span class="modIcon">${key === "base" ? "🏠" : key === "sicurezza" ? "🛡️" : key === "riscaldamento" ? "🌡️" : key === "energia" ? "⚡" : key === "rifiuti" ? "♻️" : key === "elettrodomestici" ? "🧺" : key === "spesa" ? "🛒" : key === "giardino" ? "🌱" : "💧"}</span>
+          <span class="modIcon">${key === "base" ? "🏠" : key === "sicurezza" ? "🛡️" : key === "riscaldamento" ? "🌡️" : key === "energia" ? "⚡" : key === "rifiuti" ? "♻️" : key === "elettrodomestici" ? "🧺" : key === "spesa" ? "🛒" : key === "promemoria" ? "⏰" : key === "giardino" ? "🌱" : "💧"}</span>
           <b>${this._esc(m.name)}</b><small>${this._esc(m.description)}</small>
           <span class="check">${this._modules.has(key) ? "✓ scelto" : "tocca per scegliere"}</span>
         </button>`).join("") + `</div>`;
     } else if (this._step === 2) {
       const notify = (d.notify_services || []).filter(s => s.startsWith("notify.mobile_app") || s.startsWith("notify.telefono"));
-      body += `<div class="card"><h3>🔔 Notifiche famiglia</h3>
-        <p class="muted">Telefoni destinatari del gruppo famiglia (pulsanti e dati preservati).</p>
+      if (this._modules.has("promemoria") || this._modules.has("sicurezza") || this._modules.has("rifiuti"))
+      body += `<div class="card"><h3>🔔 Telefoni di casa</h3>
+        <p class="muted">Telefoni rilevati: i destinatari veri si scelgono poi nelle pagine Habix di ogni integrazione.</p>
         ${notify.map(s => `<label class="row"><input type="checkbox" data-notify="${s}" ${this._answers.notify_recipients.includes(s) ? "checked" : ""}> ${this._esc(s)}</label>`).join("") || "<p>Nessun telefono rilevato.</p>"}
         <label class="row">Nome gruppo <input id="groupName" value="${this._esc(this._answers.notify_group_name)}"></label></div>
-        <div class="card"><h3>🛒 Lista spesa</h3>
+        ${this._modules.has("spesa") ? `<div class="card"><h3>🛒 Lista spesa</h3>
         <label class="row">Entità todo <select id="todoEntity"><option value="">— scegli —</option>
         ${(d.todo_entities || []).map(t => `<option ${this._answers.todo_entity === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <p class="muted">Credenziali, codici allarme e account si inseriscono solo nelle integrazioni, mai nel wizard.</p></div>`;
+        <p class="muted">Credenziali, codici allarme e account si inseriscono solo nelle integrazioni, mai nel wizard.</p></div>` : `<div class="card"><p class="muted">Credenziali, codici allarme e account si inseriscono solo nelle integrazioni, mai nel wizard. Le impostazioni di ogni integrazione si fanno poi dalle sue pagine Habix.</p></div>`}`;
     } else if (this._step === 3 || this._step === 4) {
       body += `<div class="card"><h3>📋 Piano</h3>` + (this._plan?.steps || []).map(s =>
         `<div class="planRow"><div><b>${this._esc(s.title)}</b><small>${this._esc(s.detail)}</small></div>${chip(s.status)}</div>`).join("") + `</div>`;
@@ -1189,7 +1193,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       if (guard?.blocked) body += `<div class="card warn"><h3>⛔ Casa già configurata</h3>
         ${guard.reasons.map(r => `<p>${this._esc(r)}</p>`).join("")}
         <p>Il rilevamento e il piano restano consultabili; l'applicazione è bloccata per non creare doppioni.</p>
-        <label class="row"><input type="checkbox" id="forceApply" ${this._force ? "checked" : ""}> Forza comunque: so che verranno create plance parallele ed eventuali doppioni</label></div>`;
+        <label class="row"><input type="checkbox" id="forceApply" ${this._force ? "checked" : ""}> Forza comunque: so che potrebbero crearsi doppioni</label></div>`;
       if (this._step === 4) body += `<div class="card warn"><h3>⚠️ Prima di applicare</h3>
         <p>Viene salvato uno snapshot di rollback. Le plance esistenti non vengono sovrascritte.
         Installazioni e riavvii restano da confermare nel Marketplace quando richiesto.</p></div>`;
@@ -1276,6 +1280,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-2";
+const PANEL_TAG = "habix-home-suite-panel-0-3-3";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

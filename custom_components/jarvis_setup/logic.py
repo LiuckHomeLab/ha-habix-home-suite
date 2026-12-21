@@ -18,15 +18,14 @@ MODULES: dict[str, dict[str, Any]] = {
     "base": {
         "name": "Base",
         "icon": "mdi:home-heart",
-        "description": "Card, controllo salute casa e notifiche famiglia.",
+        "description": "Card per le plance e controllo salute della casa.",
         "integrations": [
             {"domain": "jarvis_cards", "name": "Jarvis Cards", "repo": "LiuckHomeLab/ha-jarvis-cards", "published": True},
-            {"domain": "jarvis_api", "name": "Jarvis API", "repo": "LiuckHomeLab/ha-jarvis-api", "published": True},
             {"domain": "home_doctor", "name": "Home Doctor", "repo": "LiuckHomeLab/ha-home-doctor", "published": True},
         ],
         "dashboards": [],
         "automations": [],
-        "questions": ["persons", "notify"],
+        "questions": [],
     },
     "sicurezza": {
         "name": "Sicurezza",
@@ -38,7 +37,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "dashboards": [],
         "automations": ["allarme_casa_vuota"],
         "questions": ["alarm_users"],
-        "manual": ["Inserire IP MOD-LAN e codice allarme nella configurazione Fracarro (mai nel wizard)."],
+        "manual": ["Inserire IP MOD-LAN e codice allarme dal flusso Fracarro; permessi e notifiche poi dalla pagina Habix (codice mai nel wizard)."],
     },
     "riscaldamento": {
         "name": "Riscaldamento",
@@ -50,7 +49,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "dashboards": [],
         "automations": [],
         "questions": [],
-        "manual": ["Accedere con l'account Caleffi nella configurazione dell'integrazione."],
+        "manual": ["Accedere con l'account Caleffi dal suo flusso; soglie e avvisi poi dalla pagina Habix."],
     },
     "energia": {
         "name": "Energia",
@@ -96,12 +95,12 @@ MODULES: dict[str, dict[str, Any]] = {
         "dashboards": [],
         "automations": [],
         "questions": ["todo_entity"],
-        "manual": ["Scegliere la lista todo da usare nella card Smart Basket."],
+        "manual": ["Scegliere lista, ricorrenti, barcode e carte dalla pagina Habix Smart Basket."],
     },
     "promemoria": {
         "name": "Promemoria",
         "icon": "mdi:bell-outline",
-        "description": "Reminder Hub: promemoria con destinatari, pausa, salta e rimanda.",
+        "description": "Reminder Hub: promemoria con destinatari, pausa, salta, rimanda e recupero dopo riavvio.",
         "integrations": [
             {"domain": "reminder_hub", "name": "Reminder Hub", "repo": "LiuckHomeLab/ha-reminder-hub", "published": True},
         ],
@@ -132,7 +131,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "dashboards": [],
         "automations": [],
         "questions": [],
-        "manual": ["Attivare il modulo Acqua casa nelle opzioni di Water & Garden Control."],
+        "manual": ["Attivare il modulo Acqua casa dalla pagina Habix Water & Garden Control."],
     },
 }
 
