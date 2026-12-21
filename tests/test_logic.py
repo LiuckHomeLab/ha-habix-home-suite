@@ -185,3 +185,31 @@ if __name__ == "__main__":
             print("ok", name)
     print("tutti i test superati")
 
+
+
+def test_waste_config_preserva_chiavi_nascoste():
+    from jarvis_setup.waste_config import (
+        merge_waste_options, validate_waste, waste_view)
+    current = {"calendario": "Mozzecane Zona A e B", "comune": "Mozzecane",
+               "zona": "A", "pdf_url": "", "bin_reset_days": 2,
+               "bin_types": ["umido"], "chiave_futura": {"x": 1},
+               "notify_enabled": True, "notify_time": "20:30:00",
+               "notify_targets": ["notify.famiglia"]}
+    view = waste_view(current, {})
+    assert view["notify_time"] == "20:30" and view["comune"] == "Mozzecane"
+    assert view["bin_out_types"] == ["umido"]  # legacy
+    values = {k: view[k] for k in (
+        "notify_enabled", "notify_time", "notify_targets", "notify_when_empty",
+        "calendar_change_notify_enabled", "bin_out_types",
+        "bin_reminder_enabled", "bin_reminder_time", "bin_return_types",
+        "bin_return_reminder_enabled", "bin_return_reminder_time",
+        "bin_reminder_targets")}
+    values["notify_time"] = "21:00"
+    clean, error = validate_waste(values)
+    assert error is None and clean["notify_time"] == "21:00:00"
+    merged = merge_waste_options(current, clean)
+    assert merged["pdf_url"] == "" and merged["bin_reset_days"] == 2
+    assert merged["chiave_futura"] == {"x": 1} and merged["zona"] == "A"
+    assert merged["notify_time"] == "21:00:00"
+    values["notify_targets"] = []
+    assert validate_waste(values)[1]  # attivo senza destinatari

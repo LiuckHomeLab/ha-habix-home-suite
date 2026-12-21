@@ -17,6 +17,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORE_KEY, STORE_VERSION
+from .waste_config import (
+    WASTE_DOMAIN,
+    merge_waste_options,
+    validate_waste,
+    waste_view,
+)
 from .logic import (
     HABIX_INTEGRATIONS,
     MODULES,
@@ -304,5 +310,77 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         await store.async_save(state)
         connection.send_result(msg["id"], {"actions": done})
 
-    for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback):
+
+    def _waste_entry(entry_id):
+        entries = hass.config_entries.async_entries(WASTE_DOMAIN)
+        if entry_id:
+            return next((e for e in entries if e.entry_id == entry_id), None)
+        return entries[0] if entries else None
+
+    def _waste_payload(entry):
+        entries = hass.config_entries.async_entries(WASTE_DOMAIN)
+        notify = []
+        for state in hass.states.async_all("notify"):
+            notify.append({"entity_id": state.entity_id,
+                           "name": state.attributes.get("friendly_name") or state.entity_id})
+        # Servizi notify senza entità (gruppi legacy) restano scegliibili.
+        known = {n["entity_id"] for n in notify}
+        for name in hass.services.async_services().get("notify", {}):
+            eid = f"notify.{name}"
+            if eid not in known and name not in ("send_message", "persistent_notification"):
+                notify.append({"entity_id": eid, "name": eid})
+        view = waste_view(dict(entry.options), dict(entry.data)) if entry else {}
+        # Prossima raccolta dal sensore Waste, se presente.
+        for state in hass.states.async_all("sensor"):
+            attrs = state.attributes
+            if attrs.get("comune") and attrs.get("prossime_raccolte") is not None:
+                view["prossima"] = state.state
+                view["calendario_fino_a"] = attrs.get("calendario_fino_a")
+                break
+        return {"entry_id": entry.entry_id if entry else None,
+                "title": entry.title if entry else None,
+                "entries": [{"entry_id": e.entry_id, "title": e.title} for e in entries],
+                "config": view,
+                "notify_options": sorted(notify, key=lambda n: n["name"].lower())}
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/waste/get",
+        vol.Optional("entry_id"): str,
+    })
+    @websocket_api.async_response
+    async def ws_waste_get(hass, connection, msg):
+        entry = _waste_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Waste Collection Calendar non configurata.")
+            return
+        connection.send_result(msg["id"], _waste_payload(entry))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/waste/save",
+        vol.Optional("entry_id"): str,
+        vol.Required("values"): dict,
+    })
+    @websocket_api.async_response
+    async def ws_waste_save(hass, connection, msg):
+        entry = _waste_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Waste Collection Calendar non configurata.")
+            return
+        clean, error = validate_waste(msg["values"])
+        if error:
+            connection.send_error(msg["id"], "invalid", error)
+            return
+        # Solo le chiavi mostrate cambiano: calendario/zona/PDF e ogni
+        # altra chiave esistente restano preservate. L'update listener
+        # Waste ricarica l'integrazione.
+        hass.config_entries.async_update_entry(
+            entry, options=merge_waste_options(dict(entry.options), clean))
+        connection.send_result(msg["id"], {**_waste_payload(entry), "saved": True})
+
+    for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback,
+                    ws_waste_get, ws_waste_save):
         websocket_api.async_register_command(hass, handler)

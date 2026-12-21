@@ -177,7 +177,7 @@ HABIX_INTEGRATIONS: list[dict[str, Any]] = [
      "description": "Promemoria con destinatari, pausa, salta e rimanda."},
     {"domain": "serit_rifiuti", "name": "Waste Collection Calendar",
      "category": "casa", "icon": "♻️", "subtitle": "Rifiuti",
-     "requires_config": True,
+     "requires_config": True, "config_page": "waste",
      "description": "Calendario raccolte, conferma fuori/ritirato e promemoria serale."},
     {"domain": "fracarro_defender", "name": "Fracarro Defender",
      "category": "sicurezza", "icon": "🛡️", "subtitle": "Allarme",

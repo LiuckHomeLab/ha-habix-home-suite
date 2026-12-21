@@ -1,4 +1,4 @@
-// Habix Home Suite v0.2.0 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.2.1 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -78,6 +78,108 @@ class HabixHomeSuitePanel extends HTMLElement {
     window.history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed"));
   }
+
+  async _openWaste(entryId) {
+    this._view = "waste"; this._wasteError = ""; this._wasteSaved = false;
+    if (!this._waste || entryId) {
+      this._waste = null; this._render();
+      try { this._waste = await this._ws("jarvis_setup/waste/get", entryId ? { entry_id: entryId } : {}); }
+      catch (e) { this._wasteError = String(e.message || e); }
+    }
+    this._render();
+  }
+  async _saveWaste() {
+    const c = this._waste.config;
+    this._wasteBusy = true; this._wasteError = ""; this._wasteSaved = false; this._render();
+    try {
+      this._waste = await this._ws("jarvis_setup/waste/save",
+        { entry_id: this._waste.entry_id, values: c });
+      this._wasteSaved = true;
+    } catch (e) { this._wasteError = String(e.message || e); }
+    this._wasteBusy = false; this._render();
+  }
+  _renderWaste() {
+    const w = this._waste, c = w?.config || {};
+    const sw = (key) => `<button class="wswitch ${c[key] ? "on" : ""}" data-wtoggle="${key}" role="switch" aria-checked="${!!c[key]}"><span></span></button>`;
+    const chips = (key) => (c.types || []).map(t =>
+      `<button class="wchip ${c[key].includes(t.value) ? "on" : ""}" data-wchip="${key}:${t.value}">${t.label}</button>`).join("");
+    const targets = (key) => (w.notify_options || []).map(n =>
+      `<label class="wrow"><span>${this._esc(n.name)}</span><input type="checkbox" data-wtarget="${key}:${this._esc(n.entity_id)}" ${c[key].includes(n.entity_id) ? "checked" : ""}></label>`).join("")
+      || `<p class="wdesc">Nessun destinatario disponibile.</p>`;
+    const body = !w ? `<div class="wcard">Caricamento configurazione…</div>` : `
+      <div class="wsummary"><span class="wpill">✓ Calendario attivo</span>
+        <span class="wpill">${this._esc(c.comune)}${c.zona ? " · Zona " + this._esc(c.zona) : ""}</span>
+        ${c.prossima ? `<span class="wpill">Prossima: ${this._esc(c.prossima)}</span>` : ""}</div>
+      ${w.entries.length > 1 ? `<label class="wrow">Calendario <select id="wEntry">${w.entries.map(e => `<option value="${e.entry_id}" ${e.entry_id === w.entry_id ? "selected" : ""}>${this._esc(e.title)}</option>`).join("")}</select></label>` : ""}
+      <section class="wgrid">
+      <div class="wcard"><h2>Avviso la sera prima</h2><p class="wdesc">Ti ricordiamo cosa portare fuori per domani.</p>
+        <div class="wrow"><span>Avviso attivo</span>${sw("notify_enabled")}</div>
+        <div class="wrow"><span>Orario</span><input type="time" data-wtime="notify_time" value="${c.notify_time}"></div>
+        <div class="wrow"><span>Avvisa anche se domani non c'è raccolta</span>${sw("notify_when_empty")}</div>
+        <h3>Chi avvisare</h3>${targets("notify_targets")}</div>
+      <div class="wcard"><h2>Conferma bidoni</h2><p class="wdesc">Scegli per quali rifiuti vuoi confermare di averli messi fuori.</p>
+        <div class="wchips">${chips("bin_out_types")}</div>
+        <div class="wrow"><span>Ricordami se non ho confermato</span>${sw("bin_reminder_enabled")}</div>
+        <div class="wrow"><span>Orario promemoria</span><input type="time" data-wtime="bin_reminder_time" value="${c.bin_reminder_time}"></div>
+        <h3>Chi avvisare</h3>${targets("bin_reminder_targets")}</div>
+      <div class="wcard"><h2>Il giorno dopo</h2><p class="wdesc">Per quali bidoni vuoi il promemoria di ritirarli?</p>
+        <div class="wchips">${chips("bin_return_types")}</div>
+        <div class="wrow"><span>Promemoria ritiro</span>${sw("bin_return_reminder_enabled")}</div>
+        <div class="wrow"><span>Orario promemoria</span><input type="time" data-wtime="bin_return_reminder_time" value="${c.bin_return_reminder_time}"></div></div>
+      <div class="wcard"><h2>Calendario</h2><p class="wdesc">Se il comune cambia le date, te lo segnaliamo con le differenze.</p>
+        <div class="wrow"><span>Avvisa se cambia il calendario</span>${sw("calendar_change_notify_enabled")}</div>
+        <div class="wrow"><span>Comune e zona</span><button class="wlink" id="wComune">${this._esc(c.comune)}${c.zona ? " · " + this._esc(c.zona) : ""} ›</button></div></div>
+      </section>
+      ${this._wasteSaved ? `<div class="wok">✓ Modifiche salvate</div>` : ""}
+      <button class="wsave" id="wSave" ${this._wasteBusy ? "disabled" : ""}>${this._wasteBusy ? "Salvo…" : "Salva modifiche"}</button>
+      <p class="wnote">Le modifiche valgono subito. Comune e zona si cambiano solo se ti trasferisci.</p>`;
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
+      .wwrap{max-width:980px;margin:auto;padding:20px}.wtop{display:flex;align-items:center;gap:14px}
+      .wback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
+      .wicon{width:52px;height:52px;border-radius:16px;background:#173d2a;display:grid;place-items:center;font-size:28px}
+      h1{margin:0;font-size:28px}.wsub{opacity:.65}.wsummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+      .wpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
+      .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}
+      .wcard h2{margin:0 0 6px;font-size:19px}.wcard h3{margin:16px 0 4px;font-size:15px}
+      .wdesc{opacity:.7;line-height:1.4}.wrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid rgba(127,127,127,.22)}
+      .wswitch{width:52px;height:30px;border-radius:99px;border:0;background:#46525d;position:relative;flex:none;cursor:pointer}
+      .wswitch span{position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#dbe3e9;transition:.15s}
+      .wswitch.on{background:#f5b301}.wswitch.on span{left:26px;background:#111}
+      input[type=time],select{background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:10px;font-size:16px}
+      input[type=checkbox]{width:22px;height:22px;accent-color:#f5b301}
+      .wchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.wchip{padding:9px 12px;border:0;border-radius:99px;background:rgba(127,127,127,.25);color:inherit;cursor:pointer;font-size:14px}
+      .wchip.on{background:#f5b301;color:#111;font-weight:700}.wlink{border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer;font-size:15px}
+      .wsave{position:sticky;bottom:14px;margin-top:16px;background:#f5b301;color:#111;border:0;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer}
+      .wsave:disabled{opacity:.5}.wnote{opacity:.6;font-size:14px;text-align:center}
+      .wok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
+      .werr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
+      @media(max-width:700px){.wgrid{grid-template-columns:1fr}.wwrap{padding:14px}h1{font-size:24px}}
+    </style><main class="wwrap">
+      <div class="wtop"><button class="wback" id="wBack" aria-label="Torna a Habix">‹</button>
+      <div class="wicon">♻️</div><div><h1>Raccolta rifiuti</h1><div class="wsub">Habix Home Suite · Casa quotidiana</div></div></div>
+      ${this._wasteError ? `<div class="werr">⚠️ ${this._esc(this._wasteError)}</div>` : ""}${body}</main>`;
+    const q = s => this.shadowRoot.querySelector(s);
+    q("#wBack").onclick = () => { this._view = "habix"; this._render(); };
+    if (!w) return;
+    if (q("#wEntry")) q("#wEntry").onchange = e => this._openWaste(e.target.value);
+    if (q("#wComune")) q("#wComune").onclick = () => this._navigate("/config/integrations/integration/serit_rifiuti");
+    if (q("#wSave")) q("#wSave").onclick = () => this._saveWaste();
+    this.shadowRoot.querySelectorAll("[data-wtoggle]").forEach(b => b.onclick = () => {
+      const k = b.dataset.wtoggle; c[k] = !c[k]; this._wasteSaved = false; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-wchip]").forEach(b => b.onclick = () => {
+      const [k, v] = b.dataset.wchip.split(":");
+      c[k] = c[k].includes(v) ? c[k].filter(x => x !== v) : [...c[k], v];
+      this._wasteSaved = false; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-wtime]").forEach(i => i.onchange = () => { c[i.dataset.wtime] = i.value; this._wasteSaved = false; });
+    this.shadowRoot.querySelectorAll("[data-wtarget]").forEach(i => i.onchange = () => {
+      const [k, v] = i.dataset.wtarget.split(/:(.+)/);
+      c[k] = i.checked ? [...new Set([...c[k], v])] : c[k].filter(x => x !== v);
+      this._wasteSaved = false;
+    });
+  }
   _renderHabix() {
     const habix = this._data?.habix;
     const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
@@ -101,7 +203,8 @@ class HabixHomeSuitePanel extends HTMLElement {
         <p>${this._esc(item.detail || item.description)}</p>
         <div class="hrow"><span class="hchip ${item.status}">${this._esc(item.status_label)}</span>
           ${item.update_available ? `<span class="hchip update">⬆ v${this._esc(item.latest_version)}</span>` : ""}
-          ${item.action ? `<button class="hapri ${item.action === "Configura" ? "primario" : ""}" data-open="${this._esc(item.action === "Configura" ? item.configure_path : item.open_path)}">${item.action}</button>` : ""}
+          ${item.config_page ? `<button class="hapri" data-config-page="${this._esc(item.config_page)}">Apri</button>`
+            : item.action ? `<button class="hapri ${item.action === "Configura" ? "primario" : ""}" data-open="${this._esc(item.action === "Configura" ? item.configure_path : item.open_path)}">${item.action}</button>` : ""}
         </div>
       </article>`;
     let sections = "";
@@ -219,6 +322,9 @@ class HabixHomeSuitePanel extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("[data-open]").forEach(b => b.onclick = () =>
       this._navigate(b.dataset.open));
+    this.shadowRoot.querySelectorAll("[data-config-page]").forEach(b => b.onclick = () => {
+      if (b.dataset.configPage === "waste") this._openWaste();
+    });
     const search = q("#search");
     if (search) search.oninput = () => {
       this._query = search.value;
@@ -230,6 +336,7 @@ class HabixHomeSuitePanel extends HTMLElement {
   }
   _render() {
     if (this._view === "habix") return this._renderHabix();
+    if (this._view === "waste") return this._renderWaste();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -354,6 +461,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-2-0";
+const PANEL_TAG = "habix-home-suite-panel-0-2-1";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);
