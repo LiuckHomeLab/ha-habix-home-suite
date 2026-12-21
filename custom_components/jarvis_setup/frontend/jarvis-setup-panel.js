@@ -1,4 +1,4 @@
-// Habix Home Suite v0.2.3 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.2.4 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -469,6 +469,114 @@ class HabixHomeSuitePanel extends HTMLElement {
       this._indiciSaved = false; this._render();
     });
   }
+  async _openReminder() {
+    this._view = "reminder"; this._reminderError = ""; this._reminderSaved = false;
+    if (!this._reminder) {
+      this._render();
+      try { this._reminder = await this._ws("jarvis_setup/reminder/get"); }
+      catch (e) { this._reminderError = String(e.message || e); }
+    }
+    this._render();
+  }
+  async _saveReminder() {
+    this._reminderBusy = true; this._reminderError = ""; this._reminderSaved = false; this._render();
+    try {
+      const visibility = {};
+      for (const r of this._reminder.recipients || [])
+        if (!r.advanced) visibility[r.id] = !!r.visible_in_creation;
+      this._reminder = await this._ws("jarvis_setup/reminder/save",
+        { entry_id: this._reminder.entry_id,
+          values: { catch_up_hours: this._reminder.config.catch_up_hours,
+                    recipient_visibility: visibility } });
+      this._reminderSaved = true;
+    } catch (e) { this._reminderError = String(e.message || e); }
+    this._reminderBusy = false; this._render();
+  }
+  _renderReminder() {
+    const d = this._reminder, c = d?.config || {};
+    const main = (d?.recipients || []).filter(r => !r.advanced);
+    const advanced = (d?.recipients || []).filter(r => r.advanced);
+    const recipientRow = (r) => {
+      const icon = r.kind === "phone" ? "📱" : r.kind === "group" ? "👨‍👩‍👧" : "🔔";
+      const people = (r.people || []).filter(Boolean).join(" e ");
+      const small = r.member_source === "configured"
+        ? `Gruppo letto automaticamente${people ? ": " + people : ""}.`
+        : r.kind === "phone" ? "Telefono riconosciuto automaticamente."
+        : people ? `Persone associate: ${people}.` : "Destinatario di casa.";
+      return `<div class="rrow"><span>${icon} ${this._esc(r.name)}<small>${this._esc(small)}${r.available ? "" : " Ora non raggiungibile."}</small></span>
+        <span class="rseg"><button data-rvis="${this._esc(r.id)}:1" class="${r.visible_in_creation ? "on" : ""}">Visibile</button><button data-rvis="${this._esc(r.id)}:0" class="${r.visible_in_creation ? "" : "on"}">Nascosto</button></span></div>`;
+    };
+    const links = [["📅", "Oggi", "I tuoi promemoria di oggi, con Fatto, Rimanda e Salta."],
+      ["🔜", "Prossimi", "Le prossime occorrenze e le pause programmate."],
+      ["⚙️", "Gestione", "Promemoria e destinatari, separati dalla vista personale."]]
+      .map(([e, t, s]) => `<button class="rlink" data-rpanel="1"><span class="re">${e}</span><b>${t}</b><span>${s}</span><span class="rgo">Apri ›</span></button>`).join("");
+    const body = !d ? `<div class="rcard">Caricamento configurazione…</div>` : `
+      <div class="rsummary"><span class="rpill">✓ Promemoria attivi</span><span class="rpill info">Oggi solo per i destinatari</span><span class="rpill info">Privato oppure Tutti</span></div>
+      <section class="rgrid">
+      <div class="rcard wide"><h2>Vai al pannello Reminder Hub</h2>
+        <p class="rdesc">Qui imposti il comportamento generale. I promemoria si creano e si gestiscono nel pannello.</p>
+        <div class="rlinks">${links}</div></div>
+      <div class="rcard"><h2>🔄 Dopo un riavvio</h2>
+        <p class="rdesc">Se Home Assistant era spento all'orario di un promemoria, al riavvio lo recuperiamo solo se non è troppo vecchio. Oltre la finestra scelta finisce nello storico senza notifica.</p>
+        <div class="rrow stack"><span>Recupera i promemoria persi fino a<small>12 ore è il valore consigliato: copre una notte senza svegliarti con promemoria vecchi.</small></span>
+        <span class="rseg">${[[0, "Non recuperare"], [6, "6 ore"], [12, "12 ore"], [24, "24 ore"], [48, "48 ore"], [72, "72 ore"]]
+          .map(([v, l]) => `<button data-rcatch="${v}" class="${Number(c.catch_up_hours) === v ? "on" : ""}">${l}</button>`).join("")}</span></div>
+        <p class="rhint">Il recupero aspetta che i telefoni siano pronti a ricevere, così le notifiche non si perdono durante l'avvio.</p></div>
+      <div class="rcard"><h2>👥 Destinatari in creazione</h2>
+        <p class="rdesc">Scegli chi compare nell'elenco quando crei un promemoria. Nascondere un destinatario non cancella i promemoria già creati per lui.</p>
+        ${main.map(recipientRow).join("") || `<p class="rdesc">Nessun destinatario disponibile.</p>`}
+        <p class="rhint">Citofono e servizi tecnici${advanced.length ? ` (${advanced.length})` : ""} restano fuori dall'elenco principale: si vedono solo nella sezione avanzata di Gestione → Destinatari.</p></div>
+      <div class="rcard wide"><h2>🔒 Chi vede cosa</h2>
+        <p class="rdesc">Regole sempre attive, uguali per tutti.</p>
+        <div class="rlinks">${[["🙋", "Oggi, Prossimi e Fatti", "Solo i promemoria di cui sei destinatario, anche se li ha creati un altro."],
+          ["✅", "Fatto, Rimanda, Salta", "Solo il destinatario può premere. Nessuna eccezione per chi ha creato il promemoria."],
+          ["🌐", "Privato oppure Tutti", "In Gestione: Privato lo vede solo chi l'ha creato, Tutti lo vedono tutti gli utenti di casa."]]
+          .map(([e, t, s]) => `<div class="rlink static"><span class="re">${e}</span><b>${t}</b><span>${s}</span></div>`).join("")}</div></div>
+      </section>
+      ${this._reminderSaved ? `<div class="rok">✓ Modifiche salvate</div>` : ""}
+      <button class="rsave" id="rSave" ${this._reminderBusy ? "disabled" : ""}>${this._reminderBusy ? "Salvo…" : "Salva modifiche"}</button>
+      <p class="rnote">Le modifiche valgono subito, senza riavviare.</p>`;
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
+      .rwrap{max-width:980px;margin:auto;padding:20px 20px 28px}.rtop{display:flex;align-items:center;gap:14px}
+      .rback{font-size:30px;line-height:1;background:transparent;border:0;color:inherit;cursor:pointer;padding:4px 8px}
+      .ricon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(245,179,1,.30),rgba(0,166,214,.28));border:1px solid rgba(127,127,127,.35);display:grid;place-items:center;font-size:28px;flex:none}
+      h1{margin:0;font-size:28px}.rsub{opacity:.65;margin-top:2px}.admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
+      .rsummary{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.rpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.rpill.info{background:#1d2c3d;color:#9fd3f5}
+      .rgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.rcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;min-width:0}.wide{grid-column:1/-1}
+      h2{margin:0 0 6px;font-size:19px}.rdesc{opacity:.75;line-height:1.45;margin:0 0 6px}.rhint{opacity:.6;font-size:13px;line-height:1.45}
+      .rrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:13px 0;border-top:1px solid rgba(127,127,127,.22)}
+      .rrow small{display:block;opacity:.6;margin-top:3px;line-height:1.35}
+      .rseg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.rseg button{background:rgba(127,127,127,.2);color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:9px 13px;font-size:14px;cursor:pointer}
+      .rseg button.on{background:linear-gradient(90deg,#00a6d6,#7c4dff);color:#fff;font-weight:700;border-color:transparent}
+      .rlinks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+      .rlink{background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:14px;color:inherit;text-align:left;cursor:pointer;font:inherit}
+      .rlink.static{cursor:default}.re{font-size:24px}.rlink b{display:block;margin:7px 0 3px;font-size:16px}.rlink span{opacity:.7;font-size:13px;line-height:1.45;display:block}.rlink .re{opacity:1}.rlink .rgo{color:#7cc7ff;font-weight:700;margin-top:9px;opacity:1}
+      .rsave{position:sticky;bottom:14px;margin-top:16px;background:linear-gradient(90deg,#00a6d6,#7c4dff);color:#fff;border:0;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.4)}
+      .rsave:disabled{opacity:.5}.rnote{opacity:.6;font-size:14px;text-align:center;line-height:1.5}
+      .rok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
+      .rerr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
+      @media(max-width:700px){.rgrid{grid-template-columns:1fr}.rlinks{grid-template-columns:1fr}.rwrap{padding:14px}h1{font-size:24px}.admin{display:none}.rrow{gap:10px}.rseg{justify-content:flex-start}.rrow.stack{flex-direction:column;align-items:stretch}}
+    </style><main class="rwrap">
+      <div class="rtop"><button class="rback" id="rBack" aria-label="Torna a Habix">‹</button>
+      <div class="ricon">⏰</div><div><h1>Reminder Hub</h1><div class="rsub">Habix Home Suite · Casa quotidiana</div></div>
+      <span class="admin">Solo amministratori</span></div>
+      ${this._reminderError ? `<div class="rerr">⚠️ ${this._esc(this._reminderError)}</div>` : ""}${body}</main>`;
+    const q = s => this.shadowRoot.querySelector(s);
+    q("#rBack").onclick = () => { this._view = "habix"; this._render(); };
+    if (!d) return;
+    this.shadowRoot.querySelectorAll("[data-rpanel]").forEach(b => b.onclick = () => this._navigate("/reminder-hub"));
+    if (q("#rSave")) q("#rSave").onclick = () => this._saveReminder();
+    this.shadowRoot.querySelectorAll("[data-rcatch]").forEach(b => b.onclick = () => {
+      c.catch_up_hours = Number(b.dataset.rcatch); this._reminderSaved = false; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-rvis]").forEach(b => b.onclick = () => {
+      const [id, v] = b.dataset.rvis.split(/:(.+)/).filter(Boolean);
+      const item = (d.recipients || []).find(r => r.id === id);
+      if (item) item.visible_in_creation = v === "1";
+      this._reminderSaved = false; this._render();
+    });
+  }
   _renderHabix() {
     const habix = this._data?.habix;
     const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
@@ -615,6 +723,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       if (b.dataset.configPage === "waste") this._openWaste();
       if (b.dataset.configPage === "home_doctor") this._openDoctor();
       if (b.dataset.configPage === "indici") this._openIndici();
+      if (b.dataset.configPage === "reminder") this._openReminder();
     });
     const search = q("#search");
     if (search) search.oninput = () => {
@@ -630,6 +739,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (this._view === "waste") return this._renderWaste();
     if (this._view === "doctor") return this._renderDoctor();
     if (this._view === "indici") return this._renderIndici();
+    if (this._view === "reminder") return this._renderReminder();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -754,6 +864,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-2-3";
+const PANEL_TAG = "habix-home-suite-panel-0-2-4";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

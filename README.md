@@ -22,8 +22,8 @@ Ogni scheda mostra versione e stato scritto per esteso
 (**✓ Configurata**, **⚠ Da configurare**, **Installata**) e un pulsante:
 
 - **Apri** — pagina di configurazione Habix quando disponibile
-  (Raccolta rifiuti), pagina propria dell'integrazione (Reminder Hub,
-  Home Doctor) o sua pagina in Impostazioni Home Assistant;
+  (Raccolta rifiuti, Reminder Hub, Home Doctor, Indici Energia),
+  pagina propria dell'integrazione o sua pagina in Impostazioni Home Assistant;
 - **Configura** — pagina dell'integrazione in Impostazioni, quando è
   installata ma non ancora configurata o non attiva.
 

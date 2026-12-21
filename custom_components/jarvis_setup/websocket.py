@@ -35,6 +35,12 @@ from .waste_config import (
     validate_waste,
     waste_view,
 )
+from .reminder_config import (
+    REMINDER_DOMAIN,
+    merge_reminder_options,
+    reminder_view,
+    validate_reminder,
+)
 from .logic import (
     HABIX_INTEGRATIONS,
     MODULES,
@@ -514,8 +520,94 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         connection.send_result(
             msg["id"], {**_indici_payload(entry), "saved": True})
 
+
+    def _reminder_entry(entry_id):
+        entries = hass.config_entries.async_entries(REMINDER_DOMAIN)
+        if entry_id:
+            return next((e for e in entries if e.entry_id == entry_id), None)
+        return entries[0] if entries else None
+
+    async def _reminder_payload(connection, entry):
+        # Catalogo destinatari dal comando di Reminder Hub: telefoni
+        # riconosciuti, gruppo Famiglia letto automaticamente, avanzati.
+        res = await _ws_call(hass, connection, "reminder_hub/list", {})
+        catalog = []
+        if res and "error" not in res:
+            catalog = (res.get("result") or {}).get("notify_services") or []
+        recipients = [{
+            "id": item.get("id"),
+            "name": item.get("name") or item.get("id"),
+            "kind": item.get("kind"),
+            "automatic": bool(item.get("automatic")),
+            "member_source": item.get("member_source"),
+            "people": [p.get("name") for p in item.get("people") or []],
+            "visible_in_creation": bool(item.get("visible_in_creation")),
+            "advanced": bool(item.get("advanced")),
+            "available": bool(item.get("available")),
+        } for item in catalog if item.get("id")]
+        return {"entry_id": entry.entry_id if entry else None,
+                "title": entry.title if entry else None,
+                "config": reminder_view(dict(entry.options), dict(entry.data)) if entry else {},
+                "recipients": recipients}
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/reminder/get",
+        vol.Optional("entry_id"): str,
+    })
+    @websocket_api.async_response
+    async def ws_reminder_get(hass, connection, msg):
+        entry = _reminder_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Reminder Hub non configurata.")
+            return
+        connection.send_result(msg["id"], await _reminder_payload(connection, entry))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/reminder/save",
+        vol.Optional("entry_id"): str,
+        vol.Required("values"): dict,
+    })
+    @websocket_api.async_response
+    async def ws_reminder_save(hass, connection, msg):
+        entry = _reminder_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Reminder Hub non configurata.")
+            return
+        clean, error = validate_reminder(msg["values"])
+        if error:
+            connection.send_error(msg["id"], "invalid", error)
+            return
+        # Visibilità destinatari: solo cambiamenti reali, tramite il
+        # comando di Reminder Hub (admin verificato anche lì).
+        payload = await _reminder_payload(connection, entry)
+        current = {r["id"]: r["visible_in_creation"]
+                   for r in payload["recipients"] if not r["advanced"]}
+        for service, visible in clean["recipient_visibility"].items():
+            if service not in current or current[service] == visible:
+                continue
+            res = await _ws_call(
+                hass, connection, "reminder_hub/recipient_visibility",
+                {"service": service, "visible": visible})
+            if not res or "error" in res:
+                message = ((res or {}).get("error") or {}).get(
+                    "message", "visibilità destinatario non salvata")
+                connection.send_error(msg["id"], "invalid", message)
+                return
+        # Finestra recupero nelle opzioni, altre chiavi preservate;
+        # l'update listener Reminder Hub ricarica senza riavvio.
+        hass.config_entries.async_update_entry(
+            entry, options=merge_reminder_options(dict(entry.options), clean))
+        connection.send_result(
+            msg["id"], {**await _reminder_payload(connection, entry),
+                        "saved": True})
+
     for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback,
                     ws_waste_get, ws_waste_save,
                     ws_home_doctor_get, ws_home_doctor_save,
-                    ws_indici_get, ws_indici_save):
+                    ws_indici_get, ws_indici_save,
+                    ws_reminder_get, ws_reminder_save):
         websocket_api.async_register_command(hass, handler)

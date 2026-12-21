@@ -262,3 +262,24 @@ def test_home_doctor_config_preserva_chiavi_nascoste():
     values["notify_targets"] = ["notify.famiglia"]
     values["system_disk_critical"] = 80  # sotto soglia pieno 85
     assert validate_home_doctor(values)[1]
+
+
+def test_reminder_config_preserva_chiavi_nascoste():
+    from jarvis_setup.reminder_config import (
+        merge_reminder_options, reminder_view, validate_reminder)
+    current = {"chiave_futura": {"x": 1}, "catch_up_hours": 12}
+    assert reminder_view(current, {})["catch_up_hours"] == 12
+    assert reminder_view({}, {})["catch_up_hours"] == 12
+    clean, error = validate_reminder({
+        "catch_up_hours": 24,
+        "recipient_visibility": {"notify.famiglia": False,
+                                 "mobile_app_telefono": True}})
+    assert error is None
+    assert clean["recipient_visibility"] == {"famiglia": False,
+                                              "mobile_app_telefono": True}
+    merged = merge_reminder_options(current, clean)
+    assert merged["chiave_futura"] == {"x": 1}
+    assert merged["catch_up_hours"] == 24
+    assert validate_reminder({"catch_up_hours": 13})[1]
+    assert validate_reminder({"catch_up_hours": 12,
+                              "recipient_visibility": {"x": "si"}})[1]

@@ -173,7 +173,7 @@ HABIX_INTEGRATIONS: list[dict[str, Any]] = [
      "description": "Lista della spesa, catalogo, carte fedeltà e modalità carrello."},
     {"domain": "reminder_hub", "name": "Reminder Hub", "category": "casa",
      "icon": "⏰", "subtitle": "Promemoria", "requires_config": True,
-     "open_path": "/reminder-hub",
+     "config_page": "reminder", "open_path": "/reminder-hub",
      "description": "Promemoria con destinatari, pausa, salta e rimanda."},
     {"domain": "serit_rifiuti", "name": "Waste Collection Calendar",
      "category": "casa", "icon": "♻️", "subtitle": "Rifiuti",
