@@ -41,6 +41,11 @@ from .reminder_config import (
     reminder_view,
     validate_reminder,
 )
+from .suite_config import PAGES as SUITE_PAGES
+from .suite_config import merge as suite_merge
+from .suite_config import schema_for as suite_schema
+from .suite_config import validate as suite_validate
+from .suite_config import view as suite_view
 from .logic import (
     HABIX_INTEGRATIONS,
     MODULES,
@@ -605,9 +610,226 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             msg["id"], {**await _reminder_payload(connection, entry),
                         "saved": True})
 
+    # --- Pagine Habix restanti (schema dichiarativo, suite_config) ---
+    def _suite_entries(page):
+        return hass.config_entries.async_entries(SUITE_PAGES[page]["domain"])
+
+    def _suite_entry(page, entry_id):
+        entries = _suite_entries(page)
+        if entry_id:
+            return next((e for e in entries if e.entry_id == entry_id), None)
+        if page == "appliance":
+            # Prima Casa se esiste, altrimenti prima entry.
+            for e in entries:
+                kind = {**e.data, **e.options}.get("entry_kind")
+                if kind == "home":
+                    return e
+        return entries[0] if entries else None
+
+    def _suite_kind(entry):
+        return {**entry.data, **entry.options}.get("entry_kind") or "appliance"
+
+    async def _suite_users():
+        users = []
+        try:
+            for user in await hass.auth.async_get_users():
+                if user.is_active and not user.system_generated:
+                    users.append({"id": user.id, "name": user.name or user.id,
+                                  "is_admin": bool(user.is_admin)})
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Utenti non leggibili", exc_info=True)
+        return users
+
+    def _entity_options():
+        options = {}
+        for state in hass.states.async_all():
+            domain = state.entity_id.split(".")[0]
+            options.setdefault(domain, []).append({
+                "entity_id": state.entity_id,
+                "name": state.attributes.get("friendly_name") or state.entity_id,
+            })
+        for items in options.values():
+            items.sort(key=lambda n: n["name"].lower())
+        return options
+
+    def _smart_seed():
+        """Config card Smart Basket dalle plance (migrazione in Habix).
+
+        Solo se le opzioni integrazione sono vuote: i valori oggi nella
+        card diventano il punto di partenza della pagina, senza perderli.
+        """
+        found = []
+
+        def walk(node):
+            if found:
+                return
+            if isinstance(node, dict):
+                if node.get("type") in ("custom:smart-basket-card",
+                                        "custom:jarvis-shopping-card"):
+                    found.append({k: v for k, v in node.items()
+                                  if k != "type"})
+                    return
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        try:
+            lovelace = hass.data.get("lovelace")
+            dashboards = getattr(lovelace, "dashboards", {}) or {}
+            for dashboard in dashboards.values():
+                config = getattr(dashboard, "config", None)
+                if isinstance(config, dict):
+                    walk(config)
+                if found:
+                    break
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Seed Smart Basket non letto", exc_info=True)
+        return found[0] if found else {}
+
+    async def _suite_payload(page, entry):
+        users = await _suite_users()
+        kind = _suite_kind(entry) if page == "appliance" else None
+        seed = _smart_seed() if page == "smart_basket" and not entry.options else None
+        entries = []
+        for e in _suite_entries(page):
+            e_kind = _suite_kind(e) if page == "appliance" else None
+            merged = {**e.data, **e.options}
+            entries.append({
+                "entry_id": e.entry_id, "title": e.title, "kind": e_kind,
+                "name": merged.get("name") or e.title,
+                "appliance_type": merged.get("appliance_type"),
+            })
+        summary = []
+        if page == "smart_basket":
+            summary = ["✓ Lista collegata", "Catalogo e carte fedeltà attivi"]
+        elif page == "fracarro":
+            summary = ["✓ Centrale collegata", "Codice mai mostrato"]
+        elif page == "caleffi":
+            summary = ["✓ Zone collegate"]
+        elif page == "water":
+            cfg = {**entry.data, **entry.options}
+            summary = [f"✓ {len(cfg.get('zones') or [])} zone · "
+                       f"{len(cfg.get('schedules') or [])} orari",
+                       "Generale acceso" if cfg.get("master_enabled", True)
+                       else "Generale spento"]
+        elif page == "appliance":
+            count = sum(1 for e in entries if e["kind"] != "home")
+            summary = [f"✓ {count} elettrodomestici seguiti",
+                       "Pausa, non arresto"]
+        return {
+            "page": page, "entry_id": entry.entry_id, "title": entry.title,
+            "kind": kind, "entries": entries, "summary": summary,
+            "meta": SUITE_PAGES[page],
+            "schema": suite_schema(page, kind),
+            "config": suite_view(
+                page, dict(entry.data), dict(entry.options), seed=seed,
+                kind=kind,
+                admin_ids=[u["id"] for u in users if u["is_admin"]]),
+            "notify_options": _notify_options(),
+            "entity_options": _entity_options(),
+            "users": users,
+        }
+
+    def _suite_handlers(page):
+        @websocket_api.require_admin
+        @websocket_api.websocket_command({
+            vol.Required("type"): f"jarvis_setup/{page}/get",
+            vol.Optional("entry_id"): str,
+        })
+        @websocket_api.async_response
+        async def ws_get(hass, connection, msg, _page=page):
+            entry = _suite_entry(_page, msg.get("entry_id"))
+            if entry is None:
+                connection.send_error(
+                    msg["id"], "not_found",
+                    f"{SUITE_PAGES[_page]['name']} non configurata.")
+                return
+            connection.send_result(
+                msg["id"], await _suite_payload(_page, entry))
+
+        @websocket_api.require_admin
+        @websocket_api.websocket_command({
+            vol.Required("type"): f"jarvis_setup/{page}/save",
+            vol.Optional("entry_id"): str,
+            vol.Required("values"): dict,
+        })
+        @websocket_api.async_response
+        async def ws_save(hass, connection, msg, _page=page):
+            entry = _suite_entry(_page, msg.get("entry_id"))
+            if entry is None:
+                connection.send_error(
+                    msg["id"], "not_found",
+                    f"{SUITE_PAGES[_page]['name']} non configurata.")
+                return
+            kind = _suite_kind(entry) if _page == "appliance" else None
+            users = await _suite_users()
+            clean, error = suite_validate(
+                _page, msg["values"], kind=kind,
+                ctx={"user_ids": [u["id"] for u in users]})
+            if error:
+                connection.send_error(msg["id"], "invalid", error)
+                return
+            if _page == "appliance" and kind == "climate":
+                entity_id = clean.get("climate_entity")
+                for other in _suite_entries(_page):
+                    if other.entry_id == entry.entry_id:
+                        continue
+                    if _suite_kind(other) == "climate" and \
+                            {**other.data, **other.options}.get(
+                                "climate_entity") == entity_id:
+                        connection.send_error(
+                            msg["id"], "invalid",
+                            "Questo climatizzatore è già seguito.")
+                        return
+            options, data_updates = suite_merge(
+                _page, dict(entry.data), dict(entry.options), clean, kind=kind)
+            updates = {"options": options}
+            if data_updates:
+                updates["data"] = {**entry.data, **data_updates}
+            if _page == "appliance" and clean.get("name"):
+                updates["title"] = clean["name"]
+                if kind == "climate" and clean.get("climate_entity"):
+                    updates["unique_id"] = f"climate:{clean['climate_entity']}"
+            hass.config_entries.async_update_entry(entry, **updates)
+            connection.send_result(
+                msg["id"], {**await _suite_payload(_page, entry),
+                            "saved": True})
+
+        return ws_get, ws_save
+
+    _suite_ws = []
+    for _page in SUITE_PAGES:
+        _suite_ws.extend(_suite_handlers(_page))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/appliance/remove",
+        vol.Required("entry_id"): str,
+        vol.Required("confirm"): bool,
+    })
+    @websocket_api.async_response
+    async def ws_appliance_remove(hass, connection, msg):
+        entry = _suite_entry("appliance", msg.get("entry_id"))
+        if entry is None or not msg.get("confirm"):
+            connection.send_error(msg["id"], "invalid",
+                                  "Rimozione non confermata.")
+            return
+        await hass.config_entries.async_remove(entry.entry_id)
+        remaining = _suite_entry("appliance", None)
+        if remaining is None:
+            connection.send_result(msg["id"], {"removed": True, "entries": []})
+            return
+        connection.send_result(
+            msg["id"], {**await _suite_payload("appliance", remaining),
+                        "removed": True})
+
+
     for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback,
                     ws_waste_get, ws_waste_save,
                     ws_home_doctor_get, ws_home_doctor_save,
                     ws_indici_get, ws_indici_save,
-                    ws_reminder_get, ws_reminder_save):
+                    ws_reminder_get, ws_reminder_save,
+                    ws_appliance_remove, *_suite_ws):
         websocket_api.async_register_command(hass, handler)

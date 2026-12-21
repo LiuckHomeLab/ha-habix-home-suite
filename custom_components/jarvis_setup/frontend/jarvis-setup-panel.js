@@ -1,4 +1,4 @@
-// Habix Home Suite v0.2.4 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.0 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -577,6 +577,392 @@ class HabixHomeSuitePanel extends HTMLElement {
       this._reminderSaved = false; this._render();
     });
   }
+  async _openSuite(page, entryId) {
+    this._view = "suite"; this._suitePage = page;
+    this._suiteError = ""; this._suiteSaved = false;
+    if (!this._suite || this._suite.page !== page || entryId) {
+      this._suite = null; this._render();
+      try {
+        this._suite = await this._ws(`jarvis_setup/${page}/get`,
+          entryId ? { entry_id: entryId } : {});
+      } catch (e) { this._suiteError = String(e.message || e); }
+    }
+    this._render();
+  }
+  async _saveSuite() {
+    const d = this._suite;
+    this._suiteBusy = true; this._suiteError = ""; this._suiteSaved = false;
+    this._render();
+    try {
+      this._suite = await this._ws(`jarvis_setup/${d.page}/save`,
+        { entry_id: d.entry_id, values: d.config });
+      this._suiteSaved = true;
+    } catch (e) { this._suiteError = String(e.message || e); }
+    this._suiteBusy = false; this._render();
+  }
+  _suiteGet(key) {
+    return key.split(".").reduce((o, p) => (o == null ? o : o[p]),
+      this._suite.config);
+  }
+  _suiteSet(key, value) {
+    const parts = key.split(".");
+    let cur = this._suite.config;
+    for (const p of parts.slice(0, -1)) cur = cur[p] ??= {};
+    cur[parts[parts.length - 1]] = value;
+    this._suiteSaved = false;
+  }
+  _renderSuite() {
+    const d = this._suite;
+    const meta = d?.meta || { name: "Configurazione", icon: "⚙️", subtitle: "Habix Home Suite" };
+    const esc = s => this._esc(s);
+    const entityOptions = (domains, current) => {
+      const items = [];
+      for (const dom of domains || [])
+        for (const n of (d.entity_options?.[dom] || [])) items.push(n);
+      if (current && !items.some(n => n.entity_id === current))
+        items.unshift({ entity_id: current, name: current });
+      return items;
+    };
+    const fieldHtml = (f) => {
+      const v = this._suiteGet(f.key);
+      const label = `<span class="slabel">${esc(f.label)}${f.desc ? `<small>${esc(f.desc)}</small>` : ""}</span>`;
+      if (f.kind === "bool")
+        return `<div class="srow">${label}<button class="sswitch ${v ? "on" : ""}" data-stoggle="${f.key}" role="switch" aria-checked="${!!v}"><span></span></button></div>`;
+      if (f.kind === "number")
+        return `<div class="srow">${label}<span class="snum"><input type="number" data-snum="${f.key}" value="${v ?? ""}" min="${f.min}" max="${f.max}" step="${f.step || 1}"><span>${esc(f.unit || "")}</span></span></div>`;
+      if (f.kind === "text")
+        return `<div class="srow">${label}<input class="stext" type="text" data-stext="${f.key}" value="${esc(v ?? "")}"></div>`;
+      if (f.kind === "time")
+        return `<div class="srow">${label}<input type="time" data-stext="${f.key}" value="${esc(v ?? "")}"></div>`;
+      if (f.kind === "select")
+        return `<div class="srow">${label}<select data-sselect="${f.key}">${f.options.map(o =>
+          `<option value="${esc(o.value)}" ${String(o.value) === String(v) ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>`;
+      if (f.kind === "entity") {
+        const items = entityOptions(f.domains, v);
+        return `<div class="srow">${label}<select data-sselect="${f.key}"><option value="">— nessuno —</option>${items.map(n =>
+          `<option value="${esc(n.entity_id)}" ${n.entity_id === v ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select></div>`;
+      }
+      if (f.kind === "notify") {
+        const items = [...(d.notify_options || [])];
+        if (v && !items.some(n => n.entity_id === v))
+          items.unshift({ entity_id: v, name: v });
+        return `<div class="srow">${label}<select data-sselect="${f.key}"><option value="">Nessuno</option>${items.map(n =>
+          `<option value="${esc(n.entity_id)}" ${n.entity_id === v ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select></div>`;
+      }
+      if (f.kind === "notify_list" || f.kind === "entities" || f.kind === "users") {
+        const selected = v || [];
+        const all = f.kind === "users"
+          ? (d.users || []).map(u => ({ entity_id: u.id, name: u.name }))
+          : f.kind === "notify_list" ? (d.notify_options || [])
+          : entityOptions(f.domains, null);
+        const nameOf = id => all.find(n => n.entity_id === id)?.name || id;
+        const available = all.filter(n => !selected.includes(n.entity_id));
+        return `<div class="smulti"><div class="slabel">${esc(f.label)}${f.desc ? `<small>${esc(f.desc)}</small>` : ""}</div>
+          <div class="schips">${selected.map(id =>
+            `<span class="schip">${esc(nameOf(id))}<button data-sremove="${f.key}:${esc(id)}" aria-label="Rimuovi">×</button></span>`).join("") || `<span class="snone">Nessuno</span>`}</div>
+          <select data-sadd="${f.key}"><option value="">+ Aggiungi…</option>${available.map(n =>
+            `<option value="${esc(n.entity_id)}">${esc(n.name)}</option>`).join("")}</select></div>`;
+      }
+      if (f.kind === "zones") {
+        const zones = v || [];
+        return `<div class="slist">${zones.map((z, i) => `
+          <div class="sitem"><b>💧 ${esc(z.name || "Zona")}</b>
+            <div class="srow"><span class="slabel">Nome</span>
+              <input class="stext" type="text" data-szone="${i}:name" value="${esc(z.name || "")}"></div>
+            <div class="srow"><span class="slabel">Valvola</span>
+              <select data-szone="${i}:valve"><option value="">— scegli —</option>${entityOptions(["valve", "switch"], z.valve).map(n =>
+                `<option value="${esc(n.entity_id)}" ${n.entity_id === z.valve ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select></div>
+            <div class="srow"><span class="slabel">Portata<small>Vuota = portata ignota, nessuna stima litri.</small></span>
+              <span class="snum"><input type="number" data-szone="${i}:flow_lpm" value="${z.flow_lpm ?? ""}" min="0" max="500" step="0.1"><span>L/min</span></span></div>
+            <button class="sdel" data-sdelzone="${i}">Rimuovi zona</button></div>`).join("")}
+          <button class="sadd" id="sAddZone">+ Zona</button></div>`;
+      }
+      if (f.kind === "schedules") {
+        const schedules = v || [];
+        const zones = this._suiteGet("zones") || [];
+        const days = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+        return `<div class="slist">${schedules.map((s, i) => `
+          <div class="sitem"><b>🕐 ${esc(s.time || "")}</b>
+            <div class="srow"><span class="slabel">Ora</span>
+              <input type="time" data-ssched="${i}:time" value="${esc(s.time || "")}"></div>
+            <div class="srow"><span class="slabel">Attivo</span>
+              <button class="sswitch ${s.enabled !== false ? "on" : ""}" data-sschedenabled="${i}" role="switch"><span></span></button></div>
+            <div class="schips">${days.map((day, di) =>
+              `<button class="sday ${(s.weekdays || []).includes(di) ? "on" : ""}" data-sday="${i}:${di}">${day}</button>`).join("")}</div>
+            <div class="srow"><span class="slabel">Modo</span>
+              <select data-ssched="${i}:mode">
+                <option value="sequenza" ${s.mode !== "insieme" ? "selected" : ""}>In sequenza</option>
+                <option value="insieme" ${s.mode === "insieme" ? "selected" : ""}>Insieme</option>
+              </select></div>
+            ${zones.map(z => `<div class="srow"><span class="slabel">${esc(z.name)}</span>
+              <span class="snum"><input type="number" data-sschedmin="${i}:${esc(z.id)}" value="${s.zones?.[z.id] ?? 0}" min="0" max="1440" step="1"><span>min</span></span></div>`).join("")}
+            <button class="sdel" data-sdelsched="${i}">Rimuovi orario</button></div>`).join("")}
+          <button class="sadd" id="sAddSched">+ Orario</button></div>`;
+      }
+      return "";
+    };
+    let body = "";
+    if (!d) body = `<div class="scard">Caricamento configurazione…</div>`;
+    else {
+      const entrySelect = d.entries.length > 1 || d.page === "appliance"
+        ? `<div class="scard"><h2>${d.page === "appliance" ? "🏠 Elettrodomestici seguiti" : "Configurazioni"}</h2>
+           <p class="sdesc">${d.page === "appliance"
+             ? "Ogni elettrodomestico ha la sua scheda: sensori, comandi, notifiche e manutenzione. Qui li apri uno per uno."
+             : "Scegli quale configurazione modificare."}</p>
+           <div class="sentries">${d.entries.map(e =>
+             `<button class="sentry ${e.entry_id === d.entry_id ? "on" : ""}" data-sentry="${e.entry_id}">${esc(e.name || e.title)}${e.kind === "home" ? " · Casa" : e.kind === "climate" ? " · Climatizzatore" : ""}</button>`).join("")}</div>
+           ${d.page === "appliance" ? `<div class="sactions">
+             <button class="sadd" data-slink="/config/integrations/integration/appliance_monitor">+ Elettrodomestico / Climatizzatore</button>
+             <button class="sdel" id="sRemoveAppliance">Rimuovi questa scheda</button></div>` : ""}
+           </div>` : "";
+      const actions = {
+        smart_basket: "",
+        fracarro: `<button class="sadd" data-slink="/config/integrations/integration/fracarro_defender">Cambia codice…</button>`,
+        caleffi: `<button class="sadd" data-slink="/config/integrations/integration/caleffi_code">Cambia account…</button>`,
+        water: "", appliance: "",
+      }[d.page] || "";
+      body = `
+        <div class="ssummary">${(d.summary || []).map(s =>
+          `<span class="spill">${esc(s)}</span>`).join("")}</div>
+        ${entrySelect}
+        <section class="sgrid">${d.schema.map(section => `
+          <div class="scard"><h2>${section.icon} ${esc(section.title)}</h2>
+          ${section.desc ? `<p class="sdesc">${esc(section.desc)}</p>` : ""}
+          ${section.fields.map(fieldHtml).join("")}</div>`).join("")}
+        </section>
+        ${actions ? `<div class="sactions">${actions}</div>` : ""}
+        ${this._suiteSaved ? `<div class="sok">✓ Modifiche salvate</div>` : ""}
+        <button class="ssave" id="sSave" ${this._suiteBusy ? "disabled" : ""}>${this._suiteBusy ? "Salvo…" : "Salva modifiche"}</button>
+        <p class="snote">Le modifiche valgono subito, senza riavviare.</p>`;
+    }
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
+      .swrap{max-width:980px;margin:auto;padding:20px}.stop{display:flex;align-items:center;gap:14px}
+      .sback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
+      .sicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(0,194,255,.25),rgba(124,77,255,.25));display:grid;place-items:center;font-size:28px}
+      h1{margin:0;font-size:28px}.ssub{opacity:.65}.sadmin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
+      .ssummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+      .spill{background:rgba(67,160,71,.18);color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
+      .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+      .scard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;margin-top:14px}
+      .sgrid .scard{margin-top:0}
+      .scard h2{margin:0 0 6px;font-size:19px}.sdesc{opacity:.7;line-height:1.45}
+      .srow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 0;border-top:1px solid rgba(127,127,127,.22)}
+      .slabel{display:block}.slabel small{display:block;opacity:.65;margin-top:3px;line-height:1.35}
+      .sswitch{width:52px;height:30px;border-radius:99px;border:0;background:#46525d;position:relative;flex:none;cursor:pointer}
+      .sswitch span{position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#dbe3e9;transition:.15s}
+      .sswitch.on{background:#f5b301}.sswitch.on span{left:26px;background:#111}
+      input,select{background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:10px;font-size:16px;max-width:55%}
+      .stext{min-width:180px}.snum{display:flex;align-items:center;gap:7px}.snum input{width:110px;max-width:none}
+      .smulti{padding:11px 0;border-top:1px solid rgba(127,127,127,.22)}
+      .smulti select{margin-top:10px;max-width:100%;width:100%}
+      .schips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+      .schip{display:inline-flex;gap:6px;align-items:center;background:rgba(245,179,1,.18);border-radius:99px;padding:7px 8px 7px 12px;font-size:14px}
+      .schip button{border:0;background:rgba(127,127,127,.35);color:inherit;border-radius:50%;width:22px;height:22px;cursor:pointer}
+      .snone{opacity:.6}.sday{border:0;border-radius:99px;padding:8px 12px;background:rgba(127,127,127,.25);color:inherit;cursor:pointer}
+      .sday.on{background:#f5b301;color:#111;font-weight:700}
+      .sitem{border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:14px;margin:12px 0}
+      .sadd,.sdel{border:0;border-radius:12px;padding:11px 16px;font-weight:700;cursor:pointer;margin-top:10px}
+      .sadd{background:rgba(0,166,214,.2);color:inherit}.sdel{background:rgba(183,28,28,.18);color:#ffab91}
+      .sentries{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+      .sentry{border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;border-radius:99px;padding:9px 14px;cursor:pointer;font-size:14px}
+      .sentry.on{background:#f5b301;color:#111;font-weight:700;border-color:#f5b301}
+      .sactions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+      .ssave{position:sticky;bottom:14px;margin-top:16px;background:#f5b301;color:#111;border:0;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer}
+      .ssave:disabled{opacity:.5}.snote{opacity:.6;font-size:14px;text-align:center}
+      .sok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
+      .serr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
+      @media(max-width:700px){.sgrid{grid-template-columns:1fr}.swrap{padding:14px}h1{font-size:24px}.sadmin{display:none}input,select{max-width:52%}}
+    </style><main class="swrap">
+      <div class="stop"><button class="sback" id="sBack" aria-label="Torna a Habix">‹</button>
+      <div class="sicon">${meta.icon}</div>
+      <div><h1>${esc(meta.name)}</h1><div class="ssub">${esc(meta.subtitle)}</div></div>
+      <span class="sadmin">Solo amministratori</span></div>
+      ${this._suiteError ? `<div class="serr">⚠️ ${esc(this._suiteError)}</div>` : ""}${body}</main>`;
+    const q = s => this.shadowRoot.querySelector(s);
+    q("#sBack").onclick = () => { this._view = "habix"; this._render(); };
+    if (!d) return;
+    if (q("#sSave")) q("#sSave").onclick = () => this._saveSuite();
+    this.shadowRoot.querySelectorAll("[data-sentry]").forEach(b =>
+      b.onclick = () => this._openSuite(d.page, b.dataset.sentry));
+    this.shadowRoot.querySelectorAll("[data-slink]").forEach(b =>
+      b.onclick = () => this._navigate(b.dataset.slink));
+    if (q("#sRemoveAppliance")) q("#sRemoveAppliance").onclick = async () => {
+      const name = d.config.name || d.title;
+      if (!confirm(`Rimuovere «${name}» da Appliance Monitor?`)) return;
+      try {
+        const res = await this._ws("jarvis_setup/appliance/remove",
+          { entry_id: d.entry_id, confirm: true });
+        if (res.entries && !res.config) { this._suite = null; this._view = "habix"; }
+        else this._suite = res;
+        this._suiteSaved = true;
+      } catch (e) { this._suiteError = String(e.message || e); }
+      this._render();
+    };
+    this.shadowRoot.querySelectorAll("[data-stoggle]").forEach(b =>
+      b.onclick = () => {
+        const k = b.dataset.stoggle;
+        this._suiteSet(k, !this._suiteGet(k)); this._render();
+      });
+    this.shadowRoot.querySelectorAll("[data-snum]").forEach(i =>
+      i.onchange = () => this._suiteSet(i.dataset.snum,
+        i.value === "" ? null : Number(i.value)));
+    this.shadowRoot.querySelectorAll("[data-stext]").forEach(i =>
+      i.onchange = () => this._suiteSet(i.dataset.stext, i.value));
+    this.shadowRoot.querySelectorAll("[data-sselect]").forEach(i =>
+      i.onchange = () => {
+        const field = d.schema.flatMap(s => s.fields)
+          .find(f => f.key === i.dataset.sselect);
+        let value = i.value;
+        if (field?.kind === "select") {
+          const option = field.options.find(o => String(o.value) === value);
+          if (option) value = option.value;
+        }
+        this._suiteSet(i.dataset.sselect, value);
+      });
+    this.shadowRoot.querySelectorAll("[data-sadd]").forEach(i =>
+      i.onchange = () => {
+        if (!i.value) return;
+        const current = this._suiteGet(i.dataset.sadd) || [];
+        this._suiteSet(i.dataset.sadd, [...new Set([...current, i.value])]);
+        this._render();
+      });
+    this.shadowRoot.querySelectorAll("[data-sremove]").forEach(b =>
+      b.onclick = () => {
+        const [key, id] = b.dataset.sremove.split(/:(.+)/).filter(Boolean);
+        this._suiteSet(key,
+          (this._suiteGet(key) || []).filter(x => x !== id));
+        this._render();
+      });
+    this.shadowRoot.querySelectorAll("[data-szone]").forEach(i =>
+      i.onchange = () => {
+        const [index, key] = i.dataset.szone.split(":");
+        const zone = this._suiteGet("zones")[Number(index)];
+        zone[key] = key === "flow_lpm"
+          ? (i.value === "" ? null : Number(i.value)) : i.value;
+        this._suiteSaved = false;
+      });
+    this.shadowRoot.querySelectorAll("[data-sdelzone]").forEach(b =>
+      b.onclick = () => {
+        const zones = this._suiteGet("zones");
+        const [removed] = zones.splice(Number(b.dataset.sdelzone), 1);
+        for (const s of this._suiteGet("schedules") || [])
+          if (s.zones) delete s.zones[removed.id];
+        this._suiteSaved = false; this._render();
+      });
+    if (q("#sAddZone")) q("#sAddZone").onclick = () => {
+      const zones = this._suiteGet("zones");
+      let n = zones.length + 1;
+      while (zones.some(z => z.id === `zona_${n}`)) n++;
+      zones.push({ id: `zona_${n}`, name: `Zona ${n}`, valve: "" });
+      this._suiteSaved = false; this._render();
+    };
+    this.shadowRoot.querySelectorAll("[data-ssched]").forEach(i =>
+      i.onchange = () => {
+        const [index, key] = i.dataset.ssched.split(":");
+        this._suiteGet("schedules")[Number(index)][key] = i.value;
+        this._suiteSaved = false;
+      });
+    this.shadowRoot.querySelectorAll("[data-sschedenabled]").forEach(b =>
+      b.onclick = () => {
+        const s = this._suiteGet("schedules")[Number(b.dataset.sschedenabled)];
+        s.enabled = s.enabled === false; this._suiteSaved = false; this._render();
+      });
+    this.shadowRoot.querySelectorAll("[data-sday]").forEach(b =>
+      b.onclick = () => {
+        const [index, day] = b.dataset.sday.split(":").map(Number);
+        const s = this._suiteGet("schedules")[index];
+        s.weekdays = (s.weekdays || []).includes(day)
+          ? s.weekdays.filter(x => x !== day) : [...(s.weekdays || []), day];
+        this._suiteSaved = false; this._render();
+      });
+    this.shadowRoot.querySelectorAll("[data-sschedmin]").forEach(i =>
+      i.onchange = () => {
+        const [index, zoneId] = i.dataset.sschedmin.split(/:(.+)/).filter(Boolean);
+        const s = this._suiteGet("schedules")[Number(index)];
+        s.zones ??= {}; s.zones[zoneId] = Number(i.value || 0);
+        this._suiteSaved = false;
+      });
+    this.shadowRoot.querySelectorAll("[data-sdelsched]").forEach(b =>
+      b.onclick = () => {
+        this._suiteGet("schedules").splice(Number(b.dataset.sdelsched), 1);
+        this._suiteSaved = false; this._render();
+      });
+    if (q("#sAddSched")) q("#sAddSched").onclick = () => {
+      const zones = this._suiteGet("zones") || [];
+      this._suiteGet("schedules").push({
+        id: Math.random().toString(16).slice(2, 10), time: "06:00",
+        weekdays: [0, 1, 2, 3, 4, 5, 6], mode: "sequenza", enabled: true,
+        zones: Object.fromEntries(zones.map(z => [z.id, 10])),
+      });
+      this._suiteSaved = false; this._render();
+    };
+  }
+  _renderJarvisCards() {
+    const cards = [
+      ["🗂️", "Sezioni collassabili", "Stanze a fisarmonica sul telefono, espanse su PC."],
+      ["👋", "Benvenuto", "Saluto, meteo e pulsanti di stato della Home."],
+      ["🛋️", "Stanza", "Cerchio colorato, temperatura e comandi rapidi."],
+      ["🧑", "Persona", "Foto, presenza e stato in italiano."],
+      ["📹", "Telecamera", "Anteprima ferma, tocco per il live."],
+      ["🎛️", "Preset", "Scelte a icona: riscaldamento, modi, funzioni."],
+      ["💡", "Stato", "Icona, titolo e pillola parlante colorata."],
+      ["🛡️", "Allarme", "Tocco per il codice, pressione lunga per il dettaglio."],
+      ["🏷️", "Chip", "Etichette parlanti con stato e valore."],
+      ["📑", "Schede (tab)", "Pannelli a pillola con conteggio automatico."],
+      ["🔲", "Griglia", "Colonne responsive per telefono, tablet e PC."],
+      ["💡", "Luce", "Tocco on/off, pressione lunga per colori e luminosità."],
+      ["🔠", "Titolo", "Titolo di sezione con sottotitolo."],
+      ["📋", "Dettaglio allarme", "Partizioni, linee e guasti in sola lettura."],
+    ];
+    const item = (this._data?.habix?.items || [])
+      .find(i => i.domain === "jarvis_cards");
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
+      .swrap{max-width:980px;margin:auto;padding:20px}.stop{display:flex;align-items:center;gap:14px}
+      .sback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
+      .sicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(0,194,255,.25),rgba(124,77,255,.25));display:grid;place-items:center;font-size:28px}
+      h1{margin:0;font-size:28px}.ssub{opacity:.65}.sadmin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
+      .ssummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+      .spill{background:rgba(67,160,71,.18);color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
+      .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+      .scard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}
+      .scard h2{margin:0 0 6px;font-size:19px}.sdesc{opacity:.75;line-height:1.5}
+      .jcards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+      .jcard{border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:14px}
+      .jcard b{display:block;margin:6px 0 4px}.jcard span{opacity:.7;font-size:14px;line-height:1.4}
+      .snote{opacity:.65;text-align:center;margin-top:18px;line-height:1.5}
+      @media(max-width:700px){.sgrid,.jcards{grid-template-columns:1fr}.swrap{padding:14px}h1{font-size:24px}.sadmin{display:none}}
+    </style><main class="swrap">
+      <div class="stop"><button class="sback" id="sBack" aria-label="Torna a Habix">‹</button>
+      <div class="sicon">🧩</div>
+      <div><h1>Jarvis Cards</h1><div class="ssub">Habix Home Suite · Plance</div></div>
+      <span class="sadmin">Solo amministratori</span></div>
+      <div class="ssummary"><span class="spill">✓ Installata e attiva${item?.version ? " · v" + this._esc(item.version) : ""}</span>
+      <span class="spill">Nessuna opzione generale</span></div>
+      <section class="sgrid">
+        <div class="scard"><h2>✅ Nessuna configurazione generale</h2>
+          <p class="sdesc">Jarvis Cards non ha opzioni globali da impostare qui: è la raccolta
+          delle card usate nelle plance. Ogni card si configura dove la usi, nel suo editor
+          visivo in plancia, con anteprima dal vivo.</p></div>
+        <div class="scard"><h2>🎨 Editor visivo per ogni card</h2>
+          <p class="sdesc">Campi guidati, copia/incolla configurazione e annulla/ripeti.
+          Pensate per il telefono: compatte su mobile, a colonne su PC, stati scritti per esteso.</p>
+          <p class="sdesc">🛒 La spesa sta in Smart Basket: lista e carte fedeltà hanno la loro pagina Habix.</p></div>
+      </section>
+      <div class="scard" style="margin-top:14px"><h2>🧩 Le 14 card disponibili</h2>
+        <p class="sdesc">Da aggiungere in qualsiasi plancia. Questa pagina serve solo a vedere
+        cosa c'è e a controllare che sia tutto installato.</p>
+        <div class="jcards">${cards.map(([icon, name, desc]) =>
+          `<div class="jcard"><span style="font-size:24px">${icon}</span><b>${name}</b><span>${desc}</span></div>`).join("")}</div></div>
+      <p class="snote">Pagina informativa: non c'è nulla da salvare. Le singole card si
+      configurano nel loro editor in plancia. Gli aggiornamenti arrivano dal Marketplace,
+      solo quando lo decidi tu: mai in automatico.</p>
+    </main>`;
+    this.shadowRoot.querySelector("#sBack").onclick = () => {
+      this._view = "habix"; this._render();
+    };
+  }
   _renderHabix() {
     const habix = this._data?.habix;
     const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
@@ -740,6 +1126,8 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (this._view === "doctor") return this._renderDoctor();
     if (this._view === "indici") return this._renderIndici();
     if (this._view === "reminder") return this._renderReminder();
+    if (this._view === "suite") return this._renderSuite();
+    if (this._view === "jarvis_cards") return this._renderJarvisCards();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -864,6 +1252,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-2-4";
+const PANEL_TAG = "habix-home-suite-panel-0-3-0";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

@@ -21,9 +21,11 @@ La pagina rileva le integrazioni Habix installate e le mostra raggruppate:
 Ogni scheda mostra versione e stato scritto per esteso
 (**✓ Configurata**, **⚠ Da configurare**, **Installata**) e un pulsante:
 
-- **Apri** — pagina di configurazione Habix quando disponibile
-  (Raccolta rifiuti, Reminder Hub, Home Doctor, Indici Energia),
-  pagina propria dell'integrazione o sua pagina in Impostazioni Home Assistant;
+- **Apri** — pagina di configurazione Habix: ogni integrazione ha la sua
+  (Smart Basket, Reminder Hub, Raccolta rifiuti, Fracarro Defender,
+  Caleffi CODE, Indici Energia, Appliance Monitor, Water & Garden Control,
+  Home Doctor; Jarvis Cards è informativa, senza opzioni generali),
+  con salvataggio reale nelle opzioni dell'integrazione.
 - **Configura** — pagina dell'integrazione in Impostazioni, quando è
   installata ma non ancora configurata o non attiva.
 
