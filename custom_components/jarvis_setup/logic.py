@@ -20,7 +20,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "icon": "mdi:home-heart",
         "description": "Card per le plance e controllo salute della casa.",
         "integrations": [
-            {"domain": "jarvis_cards", "name": "Habix Cards", "repo": "LiuckHomeLab/ha-jarvis-cards", "published": True},
+            {"domain": "jarvis_cards", "name": "Habix Cards", "repo": "LiuckHomeLab/ha-habix-cards", "published": True},
             {"domain": "home_doctor", "name": "Home Doctor", "repo": "LiuckHomeLab/ha-home-doctor", "published": True},
         ],
         "dashboards": [],
