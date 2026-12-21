@@ -187,7 +187,7 @@ HABIX_INTEGRATIONS: list[dict[str, Any]] = [
      "icon": "🌡️", "subtitle": "Riscaldamento", "requires_config": True,
      "description": "Zone, preset e avvisi batteria/segnale dei sensori."},
     {"domain": "indici_energia", "name": "Indici Energia", "category": "energia",
-     "icon": "📈", "subtitle": "Tariffe", "requires_config": True,
+     "icon": "📈", "subtitle": "Tariffe", "requires_config": True, "config_page": "indici",
      "description": "Confronto tariffa fissa e indicizzata, PUN e PSV."},
     {"domain": "appliance_monitor", "name": "Appliance Monitor",
      "category": "energia", "icon": "🧺", "subtitle": "Elettrodomestici",

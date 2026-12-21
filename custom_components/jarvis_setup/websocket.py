@@ -17,6 +17,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORE_KEY, STORE_VERSION
+from .indici_config import (
+    INDICI_DOMAIN,
+    indici_view,
+    merge_indici_options,
+    validate_indici,
+)
 from .home_doctor_config import (
     HOME_DOCTOR_DOMAIN,
     home_doctor_view,
@@ -451,7 +457,65 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         connection.send_result(
             msg["id"], {**_home_doctor_payload(entry), "saved": True})
 
+
+    def _indici_entry(entry_id):
+        entries = hass.config_entries.async_entries(INDICI_DOMAIN)
+        if entry_id:
+            return next((e for e in entries if e.entry_id == entry_id), None)
+        return entries[0] if entries else None
+
+    def _indici_payload(entry):
+        sensors = sorted(
+            ({"entity_id": st.entity_id,
+              "name": st.attributes.get("friendly_name") or st.entity_id}
+             for st in hass.states.async_all("sensor")),
+            key=lambda n: n["name"].lower())
+        return {"entry_id": entry.entry_id if entry else None,
+                "title": entry.title if entry else None,
+                "config": indici_view(dict(entry.options), dict(entry.data)) if entry else {},
+                "notify_options": _notify_options(),
+                "sensor_options": sensors}
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/indici/get",
+        vol.Optional("entry_id"): str,
+    })
+    @websocket_api.async_response
+    async def ws_indici_get(hass, connection, msg):
+        entry = _indici_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Indici Energia non configurata.")
+            return
+        connection.send_result(msg["id"], _indici_payload(entry))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/indici/save",
+        vol.Optional("entry_id"): str,
+        vol.Required("values"): dict,
+    })
+    @websocket_api.async_response
+    async def ws_indici_save(hass, connection, msg):
+        entry = _indici_entry(msg.get("entry_id"))
+        if entry is None:
+            connection.send_error(msg["id"], "not_found",
+                                  "Indici Energia non configurata.")
+            return
+        clean, error = validate_indici(msg["values"])
+        if error:
+            connection.send_error(msg["id"], "invalid", error)
+            return
+        # Solo le chiavi mostrate cambiano; i campi svuotati restano
+        # None esplicito e l'update listener Indici ricarica senza riavvio.
+        hass.config_entries.async_update_entry(
+            entry, options=merge_indici_options(dict(entry.options), clean))
+        connection.send_result(
+            msg["id"], {**_indici_payload(entry), "saved": True})
+
     for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback,
                     ws_waste_get, ws_waste_save,
-                    ws_home_doctor_get, ws_home_doctor_save):
+                    ws_home_doctor_get, ws_home_doctor_save,
+                    ws_indici_get, ws_indici_save):
         websocket_api.async_register_command(hass, handler)

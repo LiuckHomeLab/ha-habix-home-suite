@@ -1,4 +1,4 @@
-// Habix Home Suite v0.2.2 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.2.3 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -357,6 +357,118 @@ class HabixHomeSuitePanel extends HTMLElement {
       if (again) { again.focus(); again.setSelectionRange(pos, pos); }
     };
   }
+  async _openIndici() {
+    this._view = "indici"; this._indiciError = ""; this._indiciSaved = false;
+    if (!this._indici) {
+      this._render();
+      try { this._indici = await this._ws("jarvis_setup/indici/get"); }
+      catch (e) { this._indiciError = String(e.message || e); }
+    }
+    this._render();
+  }
+  async _saveIndici() {
+    this._indiciBusy = true; this._indiciError = ""; this._indiciSaved = false; this._render();
+    try {
+      this._indici = await this._ws("jarvis_setup/indici/save",
+        { entry_id: this._indici.entry_id, values: this._indici.config });
+      this._indiciSaved = true;
+    } catch (e) { this._indiciError = String(e.message || e); }
+    this._indiciBusy = false; this._render();
+  }
+  _renderIndici() {
+    const d = this._indici, c = d?.config || {};
+    const fmt = v => v === null || v === undefined ? "" : String(v).replace(".", ",");
+    const num = (key, unit, ph) => `<span class="inum"><input inputmode="decimal" data-inum="${key}" value="${fmt(c[key])}" placeholder="es. ${ph}"><span>${unit}</span></span>`;
+    const int = (key, unit, min, max) => `<span class="inum"><input type="number" data-iint="${key}" value="${c[key] ?? ""}" min="${min}" max="${max}" step="1"><span>${unit}</span></span>`;
+    const row = (label, small, control) => `<div class="irow"><span>${label}<small>${small}</small></span>${control}</div>`;
+    const sensor = key => `<select data-ientity="${key}"><option value="">Nessun sensore</option>${(d?.sensor_options || []).map(n =>
+      `<option value="${this._esc(n.entity_id)}" ${c[key] === n.entity_id ? "selected" : ""}>${this._esc(n.name)}</option>`).join("")}</select>`;
+    const seg = (key, options) => `<span class="iseg">${options.map(([v, l]) =>
+      `<button data-iseg="${key}" data-value="${v}" class="${String(c[key] ?? "") === String(v) ? "on" : ""}">${l}</button>`).join("")}</span>`;
+    const tariffa = (titolo, icona, p) => `<div class="icard"><h2>${icona} ${titolo} — la tua tariffa</h2>
+      <p class="idesc">I dati li trovi in bolletta, nella parte «spesa per la materia ${p === "luce" ? "energia" : "gas"}».</p>
+      ${p === "luce" ? `<div class="irow stack"><span>Tipo di tariffa attuale<small>Serve per il costo di avvio degli elettrodomestici. «Automatico» lo deduce solo se è inequivocabile dai dati qui sotto.</small></span>${seg("tipo_tariffa_luce", [["fissa", "Fissa"], ["indicizzata", "Indicizzata"], ["", "Automatico"]])}</div>` : ""}
+      ${row("Prezzo fisso attuale", "Lascia vuoto se non hai una tariffa fissa o non vuoi il confronto.", num(`prezzo_${p}`, p === "luce" ? "€/kWh" : "€/Smc", p === "luce" ? "0,1500" : "0,4500"))}
+      ${row("Quota fissa attuale", "La parte che paghi ogni mese, consumi o no.", num(`quota_${p}`, "€/mese", "6,00"))}
+      ${row("Scadenza della tariffa fissa", "Vuoto = nessun promemoria di scadenza.", `<input type="date" data-idate="scadenza_tariffa_${p}" value="${this._esc(c[`scadenza_tariffa_${p}`] || "")}">`)}
+      <details open><summary>Confronto con un'offerta indicizzata</summary>
+      ${row("Spread dell'offerta", `Quanto l'offerta aggiunge al ${p === "luce" ? "PUN" : "PSV"}. Vuoto = confronto non disponibile.`, num(`spread_${p}`, p === "luce" ? "€/kWh" : "€/Smc", p === "luce" ? "0,0200" : "0,0500"))}
+      ${row("Quota fissa dell'offerta indicizzata", "Vuoto = uguale alla tua quota attuale.", num(`quota_indicizzata_${p}`, "€/mese", "6,00"))}</details>
+      <details open><summary>Quanto consumi</summary>
+      ${row("Sensore del consumo mensile", `Se hai un sensore con i ${p === "luce" ? "kWh" : "Smc"} del mese, usiamo quello vero.`, sensor(`consumo_${p}_entity`))}
+      ${row("Oppure consumo tipico", "Usato se non c'è il sensore, o se il sensore non risponde. Vuoto = solo differenza di prezzo, senza stima in euro.", num(`consumo_${p}_${p === "luce" ? "kwh" : "smc"}`, p === "luce" ? "kWh/mese" : "Smc/mese", p === "luce" ? "250" : "80"))}</details></div>`;
+    const body = !d ? `<div class="icard">Caricamento configurazione…</div>` : `
+      <div class="isummary"><span class="ipill">✓ Prezzi di mercato aggiornati</span><span class="ipill info">Nessun account necessario</span><span class="ipill info">Confronto con la tua bolletta: facoltativo</span></div>
+      <section class="igrid">
+      <div class="icard wide"><h2>A cosa serve</h2><p class="idesc">Seguiamo i prezzi all'ingrosso di luce e gas e li confrontiamo con la tariffa che paghi tu, così capisci se conviene valutare un cambio offerta. Tutti i dati della tua bolletta sono facoltativi: se lasci un campo vuoto, quel confronto semplicemente non viene mostrato.</p>
+      <div class="ilinks">${[["💡", "Luce · PUN", "Il prezzo all'ingrosso dell'elettricità, mese per mese."], ["🔥", "Gas · PSV", "Il prezzo all'ingrosso del gas, mese per mese."], ["🧾", "La tua bolletta", "Prezzo, quota fissa e consumi: servono solo per il confronto."]].map(([e, t, s]) => `<div class="ilink"><span class="ie">${e}</span><b>${t}</b><span>${s}</span></div>`).join("")}</div></div>
+      ${tariffa("Luce", "💡", "luce")}${tariffa("Gas", "🔥", "gas")}
+      <div class="icard"><h2>🔔 Avvisi e scadenze</h2><p class="idesc">Due soli avvisi, senza ripetizioni: quando l'indicizzato inizia a convenire rispetto alla tua tariffa fissa, e quando una tariffa fissa sta per scadere.</p>
+      ${row("Chi avvisare", "«Nessuno» = nessun avviso, i dati restano solo da consultare.", `<select data-inotify="1"><option value="">Nessuno</option>${(d.notify_options || []).map(n => `<option value="${this._esc(n.entity_id)}" ${c.notify_service === n.entity_id ? "selected" : ""}>${this._esc(n.name)}</option>`).join("")}</select>`)}
+      ${row("Avvisa della scadenza con questo anticipo", "Vale per luce e gas. L'avviso parte una sola volta.", int("anticipo_scadenza_giorni", "giorni", 1, 365))}
+      <p class="ihint">Per l'avviso «conviene valutare il cambio» servono prezzo fisso e spread compilati, per la luce o per il gas.</p></div>
+      <div class="icard"><h2>🧺 Costo di avvio elettrodomestico</h2><p class="idesc">Quanto costa far partire ora un elettrodomestico rispetto alle ore successive. Conta solo la materia prima; con tariffa fissa il risparmio è zero, perché il prezzo non cambia con l'ora.</p>
+      ${row("Potenza media del ciclo", "Vuoto = costo di avvio non disponibile.", num("potenza_avvio_w", "W", "2000"))}
+      ${row("Durata del ciclo", "Vuoto = costo di avvio non disponibile.", num("durata_avvio_minuti", "minuti", "120"))}
+      ${row("Confronta l'avvio nelle prossime", "Da 1 a 48 ore.", int("ore_confronto_avvio", "ore", 1, 48))}
+      <p class="ihint">Usa il tipo di tariffa luce impostato sopra: fissa, oppure indicizzata con il suo spread.</p></div>
+      <div class="icard wide"><h2>📈 Storico e fonti</h2><p class="idesc">Quanti mesi di andamento tenere in vista. I prezzi arrivano dalle fonti ufficiali: PUN dal GME per la luce, PSV da ARERA per il gas.</p>
+      <div class="irow stack"><span>Mesi di storico</span>${seg("months", [[12, "12 mesi"], [24, "24 mesi"], [36, "36 mesi"]])}</div></div>
+      </section>
+      ${this._indiciSaved ? `<div class="iok">✓ Modifiche salvate</div>` : ""}
+      <button class="isave" id="iSave" ${this._indiciBusy ? "disabled" : ""}>${this._indiciBusy ? "Salvo…" : "Salva modifiche"}</button>
+      <p class="inote">Le modifiche valgono subito, senza riavviare. I campi con «es.» sono esempi, non valori salvati: svuotare un campo lo cancella davvero.</p>`;
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
+      .iwrap{max-width:980px;margin:auto;padding:20px 20px 28px}.itop{display:flex;align-items:center;gap:14px}
+      .iback{font-size:30px;line-height:1;background:transparent;border:0;color:inherit;cursor:pointer;padding:4px 8px}
+      .iicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(245,179,1,.30),rgba(0,166,214,.28));border:1px solid rgba(127,127,127,.35);display:grid;place-items:center;font-size:28px;flex:none}
+      h1{margin:0;font-size:28px}.isub{opacity:.65;margin-top:2px}.admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
+      .isummary{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.ipill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.ipill.info{background:#1d2c3d;color:#9fd3f5}
+      .igrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.icard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}.wide{grid-column:1/-1}
+      h2{margin:0 0 6px;font-size:19px}.idesc{opacity:.75;line-height:1.45;margin:0 0 6px}.ihint{opacity:.6;font-size:13px;line-height:1.45}
+      .irow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:13px 0;border-top:1px solid rgba(127,127,127,.22)}
+      .irow small{display:block;opacity:.6;margin-top:3px;line-height:1.35}
+      input,select{background:var(--card-background-color,#11171d);color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:12px;padding:11px;font-size:16px;max-width:210px}
+      .inum{display:flex;align-items:center;gap:8px;flex:none}.inum input{width:96px;text-align:center;padding:10px 6px}.inum span{opacity:.7;min-width:52px;font-size:14px}
+      .iseg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.iseg button{background:rgba(127,127,127,.2);color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:9px 13px;font-size:14px;cursor:pointer}
+      .iseg button.on{background:linear-gradient(90deg,#00a6d6,#7c4dff);color:#fff;font-weight:700;border-color:transparent}
+      .ilinks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.ilink{border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:14px}.ie{font-size:24px}.ilink b{display:block;margin:7px 0 3px}.ilink span{opacity:.7;font-size:13px;line-height:1.45;display:block}.ilink .ie{opacity:1}
+      details{border-top:1px solid rgba(127,127,127,.22)}summary{cursor:pointer;padding:12px 0;font-weight:700}
+      .isave{position:sticky;bottom:14px;margin-top:16px;background:linear-gradient(90deg,#00a6d6,#7c4dff);color:#fff;border:0;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.4)}
+      .isave:disabled{opacity:.5}.inote{opacity:.6;font-size:14px;text-align:center;line-height:1.5}
+      .iok{background:#173d2a;color:#8ee6ae;border-radius:14px;padding:13px;margin-top:14px;font-weight:700}
+      .ierr{background:#7f1d1d;color:#fee2e2;border-radius:14px;padding:13px;margin:12px 0}
+      @media(max-width:700px){.igrid{grid-template-columns:1fr}.ilinks{grid-template-columns:1fr}.iwrap{padding:14px}h1{font-size:24px}.admin{display:none}input,select{max-width:170px}.inum input{width:82px}.inum span{min-width:46px}.irow{gap:10px}.iseg{justify-content:flex-start}.irow.stack{flex-direction:column;align-items:stretch}}
+    </style><main class="iwrap">
+      <div class="itop"><button class="iback" id="iBack" aria-label="Torna a Habix">‹</button>
+      <div class="iicon">⚡</div><div><h1>Indici Energia</h1><div class="isub">Habix Home Suite · Energia</div></div>
+      <span class="admin">Solo amministratori</span></div>
+      ${this._indiciError ? `<div class="ierr">⚠️ ${this._esc(this._indiciError)}</div>` : ""}${body}</main>`;
+    const q = s => this.shadowRoot.querySelector(s);
+    q("#iBack").onclick = () => { this._view = "habix"; this._render(); };
+    if (!d) return;
+    if (q("#iSave")) q("#iSave").onclick = () => this._saveIndici();
+    this.shadowRoot.querySelectorAll("[data-inum]").forEach(i => i.onchange = () => {
+      const v = i.value.trim().replace(",", ".");
+      c[i.dataset.inum] = v === "" ? null : Number(v); this._indiciSaved = false;
+    });
+    this.shadowRoot.querySelectorAll("[data-iint]").forEach(i => i.onchange = () => {
+      c[i.dataset.iint] = i.value === "" ? null : Number(i.value); this._indiciSaved = false;
+    });
+    this.shadowRoot.querySelectorAll("[data-idate]").forEach(i => i.onchange = () => {
+      c[i.dataset.idate] = i.value; this._indiciSaved = false;
+    });
+    this.shadowRoot.querySelectorAll("[data-ientity]").forEach(i => i.onchange = () => {
+      c[i.dataset.ientity] = i.value; this._indiciSaved = false;
+    });
+    if (q("[data-inotify]")) q("[data-inotify]").onchange = e => { c.notify_service = e.target.value; this._indiciSaved = false; };
+    this.shadowRoot.querySelectorAll("[data-iseg]").forEach(b => b.onclick = () => {
+      const k = b.dataset.iseg;
+      c[k] = k === "months" ? Number(b.dataset.value) : b.dataset.value;
+      this._indiciSaved = false; this._render();
+    });
+  }
   _renderHabix() {
     const habix = this._data?.habix;
     const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
@@ -502,6 +614,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-config-page]").forEach(b => b.onclick = () => {
       if (b.dataset.configPage === "waste") this._openWaste();
       if (b.dataset.configPage === "home_doctor") this._openDoctor();
+      if (b.dataset.configPage === "indici") this._openIndici();
     });
     const search = q("#search");
     if (search) search.oninput = () => {
@@ -516,6 +629,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (this._view === "habix") return this._renderHabix();
     if (this._view === "waste") return this._renderWaste();
     if (this._view === "doctor") return this._renderDoctor();
+    if (this._view === "indici") return this._renderIndici();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -640,6 +754,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-2-2";
+const PANEL_TAG = "habix-home-suite-panel-0-2-3";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

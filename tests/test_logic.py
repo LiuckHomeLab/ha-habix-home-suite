@@ -178,6 +178,28 @@ def test_import_legacy_jarvis_setup_schema():
     assert export_config(["base"], {})["schema"] == "habix-home-suite/1"
 
 
+def test_indici_config_preserva_e_cancella():
+    from jarvis_setup.indici_config import (
+        indici_view, merge_indici_options, validate_indici)
+    current = {"chiave_futura": {"x": 1}, "billy_entity": "sensor.billy"}
+    view = indici_view(current, {"prezzo_luce": 0.1496, "months": 24,
+                                 "notify_service": "notify.famiglia"})
+    assert view["prezzo_luce"] == 0.1496 and view["tipo_tariffa_luce"] == ""
+    values = dict(view)
+    values["prezzo_luce"] = ""  # svuotato: None esplicito, non risorge
+    values["spread_luce"] = "0,0200"
+    values["scadenza_tariffa_luce"] = "2027-12-31"
+    clean, error = validate_indici(values)
+    assert error is None and clean["prezzo_luce"] is None
+    assert clean["spread_luce"] == 0.02
+    merged = merge_indici_options(current, clean)
+    assert merged["chiave_futura"] == {"x": 1}
+    assert merged["billy_entity"] == "sensor.billy"
+    assert indici_view(merged, {"prezzo_luce": 0.1496})["prezzo_luce"] is None
+    values["ore_confronto_avvio"] = 99
+    assert validate_indici(values)[1]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
