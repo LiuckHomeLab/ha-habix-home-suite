@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.5 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.6 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -960,13 +960,13 @@ class HabixHomeSuitePanel extends HTMLElement {
     </style><main class="swrap">
       <div class="stop"><button class="sback" id="sBack" aria-label="Torna a Habix">‹</button>
       <div class="sicon">${this._logo("jarvis_cards")}</div>
-      <div><h1>Jarvis Cards</h1><div class="ssub">Habix Home Suite · Plance</div></div>
+      <div><h1>Habix Cards</h1><div class="ssub">Habix Home Suite · Plance</div></div>
       <span class="sadmin">Solo amministratori</span></div>
       <div class="ssummary"><span class="spill">✓ Installata e attiva${item?.version ? " · v" + this._esc(item.version) : ""}</span>
       <span class="spill">Nessuna opzione generale</span></div>
       <section class="sgrid">
         <div class="scard"><h2>✅ Nessuna configurazione generale</h2>
-          <p class="sdesc">Jarvis Cards non ha opzioni globali da impostare qui: è la raccolta
+          <p class="sdesc">Habix Cards non ha opzioni globali da impostare qui: è la raccolta
           delle card usate nelle plance. Ogni card si configura dove la usi, nel suo editor
           visivo in plancia, con anteprima dal vivo.</p></div>
         <div class="scard"><h2>🎨 Editor visivo per ogni card</h2>
@@ -1166,7 +1166,7 @@ class HabixHomeSuitePanel extends HTMLElement {
         <div class="card"><h3>🏠 Home Assistant</h3><p>${this._esc(d.location_name || "Casa")} · versione ${this._esc(d.ha_version)}</p></div>
         <div class="card"><h3>👥 Utenti e persone</h3><p>${(d.users || []).map(u => this._esc(u.name) + (u.is_admin ? " (admin)" : "")).join(", ") || "—"}</p><p class="muted">${(d.persons || []).length} persone rilevate</p></div>
         <div class="card"><h3>💾 Backup</h3><p>${d.backup?.last_success ? "Ultimo riuscito: " + this._esc(d.backup.last_success) : "⚠️ Nessun backup riuscito rilevato"}</p></div>
-        <div class="card"><h3>🧩 Integrazioni Habix</h3><p>${(d.configured_domains || []).filter(x => /smart_basket|reminder_hub|home_doctor|fracarro|caleffi|serit|giardino|indici|appliance|jarvis_cards/.test(x)).map(x => ({smart_basket:"Smart Basket",reminder_hub:"Reminder Hub",home_doctor:"Home Doctor",fracarro_defender:"Fracarro Defender",caleffi_code:"Caleffi CODE",serit_rifiuti:"Waste Collection Calendar",giardino:"Water & Garden Control",indici_energia:"Indici Energia",appliance_monitor:"Appliance Monitor",jarvis_cards:"Jarvis Cards"}[x] || x)).join(", ") || "nessuna ancora"}</p></div>
+        <div class="card"><h3>🧩 Integrazioni Habix</h3><p>${(d.configured_domains || []).filter(x => /smart_basket|reminder_hub|home_doctor|fracarro|caleffi|serit|giardino|indici|appliance|jarvis_cards/.test(x)).map(x => ({smart_basket:"Smart Basket",reminder_hub:"Reminder Hub",home_doctor:"Home Doctor",fracarro_defender:"Fracarro Defender",caleffi_code:"Caleffi CODE",serit_rifiuti:"Waste Collection Calendar",giardino:"Water & Garden Control",indici_energia:"Indici Energia",appliance_monitor:"Appliance Monitor",jarvis_cards:"Habix Cards"}[x] || x)).join(", ") || "nessuna ancora"}</p></div>
       </div>`;
     } else if (this._step === 1) {
       body += `<div class="grid">` + Object.entries(this._data.modules).map(([key, m]) => `
@@ -1280,6 +1280,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-5";
+const PANEL_TAG = "habix-home-suite-panel-0-3-6";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

@@ -20,7 +20,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "icon": "mdi:home-heart",
         "description": "Card per le plance e controllo salute della casa.",
         "integrations": [
-            {"domain": "jarvis_cards", "name": "Jarvis Cards", "repo": "LiuckHomeLab/ha-jarvis-cards", "published": True},
+            {"domain": "jarvis_cards", "name": "Habix Cards", "repo": "LiuckHomeLab/ha-jarvis-cards", "published": True},
             {"domain": "home_doctor", "name": "Home Doctor", "repo": "LiuckHomeLab/ha-home-doctor", "published": True},
         ],
         "dashboards": [],
@@ -202,7 +202,7 @@ HABIX_INTEGRATIONS: list[dict[str, Any]] = [
      "icon": "🩺", "subtitle": "Salute del sistema", "requires_config": True,
      "config_page": "home_doctor", "open_path": "/home-doctor",
      "description": "Problemi, setup guidato, backup e risorse."},
-    {"domain": "jarvis_cards", "name": "Jarvis Cards", "category": "sistema",
+    {"domain": "jarvis_cards", "name": "Habix Cards", "category": "sistema",
      "icon": "🧩", "subtitle": "Card plance", "requires_config": False,
      "config_page": "jarvis_cards",
      "description": "Card generiche per le plance. Nessuna configurazione richiesta."},

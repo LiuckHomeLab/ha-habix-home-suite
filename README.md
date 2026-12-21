@@ -20,7 +20,7 @@ La pagina rileva le integrazioni Habix installate e le mostra raggruppate:
 - **Sicurezza** — Fracarro Defender
 - **Energia e clima** — Caleffi CODE, Indici Energia, Appliance Monitor
 - **Acqua e giardino** — Water & Garden Control
-- **Sistema** — Home Doctor, Jarvis Cards
+- **Sistema** — Home Doctor, Habix Cards
 
 Ogni scheda mostra versione e stato scritto per esteso
 (**✓ Configurata**, **⚠ Da configurare**, **Installata**) e un pulsante:
@@ -28,7 +28,7 @@ Ogni scheda mostra versione e stato scritto per esteso
 - **Apri** — pagina di configurazione Habix: ogni integrazione ha la sua
   (Smart Basket, Reminder Hub, Raccolta rifiuti, Fracarro Defender,
   Caleffi CODE, Indici Energia, Appliance Monitor, Water & Garden Control,
-  Home Doctor; Jarvis Cards è informativa, senza opzioni generali),
+  Home Doctor; Habix Cards è informativa, senza opzioni generali),
   con salvataggio reale nelle opzioni dell'integrazione.
 - **Configura** — pagina dell'integrazione in Impostazioni, quando è
   installata ma non ancora configurata o non attiva.

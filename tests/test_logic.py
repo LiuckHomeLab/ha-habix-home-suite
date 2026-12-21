@@ -59,7 +59,7 @@ def test_integrations_dedup():
 def test_plan_statuses():
     plan = build_plan(["base", "acqua", "sicurezza"], DETECTION, ANSWERS)
     by_title = {s["title"]: s["status"] for s in plan["steps"]}
-    assert by_title["Jarvis Cards"] == "done"
+    assert by_title["Habix Cards"] == "done"
     assert by_title["Home Doctor"] == "install"
     assert by_title["Water & Garden Control"] == "install"
     assert not any(s["kind"] == "dashboard" for s in plan["steps"])
