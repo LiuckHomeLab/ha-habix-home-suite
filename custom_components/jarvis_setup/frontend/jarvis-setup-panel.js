@@ -1,4 +1,4 @@
-// Habix Home Suite v0.4.0 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.4.1 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -470,12 +470,14 @@ class HabixHomeSuitePanel extends HTMLElement {
       <div class="icard wide"><h2>A cosa serve</h2><p class="idesc">Seguiamo i prezzi all'ingrosso di luce e gas e li confrontiamo con la tariffa che paghi tu, così capisci se conviene valutare un cambio offerta. Tutti i dati della tua bolletta sono facoltativi: se lasci un campo vuoto, quel confronto semplicemente non viene mostrato.</p>
       <div class="ilinks">${[["💡", "Luce · PUN", "Il prezzo all'ingrosso dell'elettricità, mese per mese."], ["🔥", "Gas · PSV", "Il prezzo all'ingrosso del gas, mese per mese."], ["🧾", "La tua bolletta", "Prezzo, quota fissa e consumi: servono solo per il confronto."]].map(([e, t, s]) => `<div class="ilink"><span class="ie">${e}</span><b>${t}</b><span>${s}</span></div>`).join("")}</div></div>
       ${tariffa("Luce", "💡", "luce")}${tariffa("Gas", "🔥", "gas")}
-      <div class="icard"><h2>🔀 Proposte cambio offerta ARERA</h2><p class="idesc">Migliori alternative dagli Open Data del Portale Offerte, ordinate per <b>costo totale annuo</b> (consumo × prezzo + quota fissa × 12), non per prezzo unitario. Eventuali penali o costi di recesso dal contratto attuale <b>non sono considerati</b>.</p>
+      <div class="icard"><h2>🔀 Proposte cambio offerta ARERA</h2><p class="idesc">Migliori alternative dagli Open Data del Portale Offerte, ordinate per <b>costo totale annuo</b> (consumo × prezzo + quota fissa × 12), non per prezzo unitario. Penale del contratto attuale inclusa solo se inserita qui sotto; onere della nuova offerta mostrato quando presente negli Open Data.</p>
       <div class="irow stack"><span>Proposte attive</span>${seg("proposte_arera_attive", [[true, "Sì"], [false, "No"]])}</div>
       ${row("Comune della fornitura", "Serve per escludere offerte non attivabili da te. Vuoto = proposte non disponibili.", `<input data-itext="comune" value="${this._esc(c.comune || "")}" placeholder="es. Mozzecane">`)}
       ${row("CAP", "Facoltativo, aiuta il filtro territoriale.", `<input data-itext="cap" inputmode="numeric" value="${this._esc(c.cap || "")}" placeholder="37060">`)}
       <div class="irow stack"><span>Tipi di proposta</span>${seg("tipo_proposte", [["tutte", "Tutte"], ["fisse", "Solo fisse"], ["indicizzate", "Solo indicizzate"]])}</div>
-      ${row("Avvisa solo se risparmi almeno", "Risparmio annuo stimato a costo totale rispetto alla tua tariffa.", num("soglia_risparmio_proposte_eur", "€/anno", "30"))}</div>
+      ${row("Avvisa solo se risparmi almeno", "Risparmio primo anno stimato, penale attuale inclusa se inserita.", num("soglia_risparmio_proposte_eur", "€/anno", "30"))}
+      ${row("Penale recesso contratto luce attuale", "Importo massimo dal contratto/scheda sintetica. Vuoto = non inclusa; 0 = nessuna penale.", num("penale_recesso_luce_eur", "€", "90"))}
+      ${row("Penale recesso contratto gas attuale", "Di regola nessuna per il gas. Vuoto = non inclusa; 0 = nessuna penale.", num("penale_recesso_gas_eur", "€", "0"))}</div>
       <div class="icard"><h2>🔔 Avvisi e scadenze</h2><p class="idesc">Avvisi senza ripetizioni: quando l'alternativa o una proposta ARERA inizia a convenire a costo totale, e quando una tariffa sta per scadere.</p>
       ${row("Chi avvisare", "«Nessuno» = nessun avviso, i dati restano solo da consultare.", `<select data-inotify="1"><option value="">Nessuno</option>${(d.notify_options || []).map(n => `<option value="${this._esc(n.entity_id)}" ${c.notify_service === n.entity_id ? "selected" : ""}>${this._esc(n.name)}</option>`).join("")}</select>`)}
       ${row("Avvisa della scadenza con questo anticipo", "Vale per luce e gas. L'avviso parte una sola volta.", int("anticipo_scadenza_giorni", "giorni", 1, 365))}
@@ -1334,6 +1336,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-4-0";
+const PANEL_TAG = "habix-home-suite-panel-0-4-1";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

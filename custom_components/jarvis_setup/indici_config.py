@@ -30,6 +30,8 @@ NUMBER_KEYS = {
     "consumo_annuo_luce_kwh": (100000, "Consumo annuo luce"),
     "consumo_annuo_gas_smc": (50000, "Consumo annuo gas"),
     "soglia_risparmio_proposte_eur": (10000, "Soglia risparmio proposte"),
+    "penale_recesso_luce_eur": (10000, "Penale recesso luce"),
+    "penale_recesso_gas_eur": (10000, "Penale recesso gas"),
 }
 DATE_KEYS = ("scadenza_tariffa_luce", "scadenza_tariffa_gas",
              "scadenza_alternativa_luce", "scadenza_alternativa_gas")
