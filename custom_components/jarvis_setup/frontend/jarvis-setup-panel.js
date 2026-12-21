@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.4 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.5 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -1280,6 +1280,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-3";
+const PANEL_TAG = "habix-home-suite-panel-0-3-5";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

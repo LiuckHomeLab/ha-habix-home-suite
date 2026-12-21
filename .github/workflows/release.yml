@@ -24,6 +24,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Controlla allineamento versioni
+        run: python3 scripts/check_card_versions.py
+
       - name: Leggi versione dal manifest
         id: version
         run: |
