@@ -1,4 +1,4 @@
-"""Websocket admin-only del wizard: rilevamento, piano, applica, rollback.
+"""Websocket admin-only Habix: rilevamento, piano, applica, rollback.
 
 L'applicazione è conservativa: snapshot prima di modificare, dashboard
 esistenti mai sovrascritte, integrazioni installate via Marketplace/Jarvis API
@@ -18,11 +18,13 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORE_KEY, STORE_VERSION
 from .logic import (
+    HABIX_INTEGRATIONS,
     MODULES,
+    apply_guard,
     automation_templates,
     build_plan,
-    dashboard_template,
     export_config,
+    habix_overview,
     health_check,
     import_config,
     rollback_plan,
@@ -65,7 +67,45 @@ async def _detection(hass: HomeAssistant) -> dict[str, Any]:
                       "count": len(done)}
     except Exception:  # noqa: BLE001
         backup = {}
+    integrations: dict[str, Any] = {}
+    try:
+        from homeassistant.loader import async_get_integration
+    except Exception:  # noqa: BLE001
+        async_get_integration = None  # type: ignore[assignment]
+    for meta in HABIX_INTEGRATIONS:
+        domain = meta["domain"]
+        entries = [{
+            "entry_id": e.entry_id,
+            "title": e.title,
+            "state": getattr(e.state, "value", str(e.state)),
+            "disabled": bool(getattr(e, "disabled_by", None)),
+        } for e in hass.config_entries.async_entries(domain)]
+        version = None
+        installed = domain in hass.config.components or bool(entries)
+        if async_get_integration is not None:
+            try:
+                integration = await async_get_integration(hass, domain)
+                installed = True
+                version = getattr(integration, "version", None)
+                if version is not None:
+                    version = str(version)
+            except Exception:  # noqa: BLE001 - non installata
+                pass
+        integrations[domain] = {"installed": installed, "version": version,
+                                "entries": entries}
+    updates = []
+    for state in hass.states.async_all("update"):
+        attrs = state.attributes
+        updates.append({
+            "entity_id": state.entity_id,
+            "name": attrs.get("friendly_name"),
+            "title": attrs.get("title"),
+            "installed_version": attrs.get("installed_version"),
+            "latest_version": attrs.get("latest_version"),
+        })
     return {
+        "integrations": integrations,
+        "updates": updates,
         "ha_version": HA_VERSION,
         "location_name": hass.config.location_name,
         "users": users,
@@ -111,8 +151,12 @@ async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
     return result
 
 
-async def _apply(hass: HomeAssistant, connection, modules, answers) -> dict[str, Any]:
+async def _apply(hass: HomeAssistant, connection, modules, answers,
+                 force: bool = False) -> dict[str, Any]:
     detection = await _detection(hass)
+    guard = apply_guard(modules, detection, answers)
+    if guard["blocked"] and not force:
+        raise ValueError("Casa già configurata: " + " ".join(guard["reasons"]))
     plan = build_plan(modules, detection, answers)
     store = _store(hass)
     state = await store.async_load() or {}
@@ -130,23 +174,6 @@ async def _apply(hass: HomeAssistant, connection, modules, answers) -> dict[str,
                 results.append({**step, "outcome": "repository aggiunto: installare dal Marketplace e riavviare su conferma"})
             else:
                 results.append({**step, "outcome": "manuale: aggiungere il repository dal Marketplace"})
-        elif kind == "dashboard" and step["status"] == "ready":
-            key = step["key"]
-            from .logic import DASHBOARDS
-            meta = DASHBOARDS[key]
-            res = await _ws_call(hass, connection, "lovelace/dashboards/create", {
-                "url_path": meta["url_path"], "title": meta["title"],
-                "icon": meta["icon"], "show_in_sidebar": meta["sidebar"],
-                "require_admin": False})
-            if res and "error" not in res:
-                snapshot["created_dashboards"].append(meta["url_path"])
-                save = await _ws_call(hass, connection, "lovelace/config/save", {
-                    "url_path": meta["url_path"],
-                    "config": dashboard_template(key, answers)})
-                results.append({**step, "outcome": "creata" if save and "error" not in save
-                                else "creata vuota: config da salvare"})
-            else:
-                results.append({**step, "outcome": "manuale: creazione plancia non disponibile via API"})
         elif kind == "automation":
             auto = next(a for a in automation_templates(modules, answers)
                         if a["id"] == step["id"])
@@ -185,8 +212,10 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     @websocket_api.async_response
     async def ws_state(hass, connection, msg):
         state = await _store(hass).async_load() or {}
+        detection = await _detection(hass)
         connection.send_result(msg["id"], {
-            "modules": MODULES, "detection": await _detection(hass),
+            "modules": MODULES, "detection": detection,
+            "habix": habix_overview(detection),
             "saved": {"modules": state.get("modules") or [],
                       "answers": state.get("answers") or {}},
             "has_snapshot": bool(state.get("snapshot")),
@@ -212,6 +241,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         vol.Required("modules"): [str],
         vol.Optional("answers", default=dict): dict,
         vol.Required("confirm"): bool,
+        vol.Optional("force", default=False): bool,
     })
     @websocket_api.async_response
     async def ws_apply(hass, connection, msg):
@@ -219,8 +249,13 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "not_confirmed",
                                   "Applicazione non confermata.")
             return
-        connection.send_result(msg["id"],
-                               await _apply(hass, connection, msg["modules"], msg["answers"]))
+        try:
+            result = await _apply(hass, connection, msg["modules"],
+                                  msg["answers"], force=msg["force"])
+        except ValueError as err:
+            connection.send_error(msg["id"], "already_configured", str(err))
+            return
+        connection.send_result(msg["id"], result)
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({

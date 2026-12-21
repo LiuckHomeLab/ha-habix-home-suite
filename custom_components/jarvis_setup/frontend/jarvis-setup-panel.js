@@ -1,5 +1,5 @@
-// Jarvis Setup v0.1.0 — pannello wizard guidato (solo amministratori).
-class JarvisSetupPanel extends HTMLElement {
+// Habix Home Suite v0.2.0 — configurazione raggruppata (solo amministratori).
+class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -9,10 +9,29 @@ class JarvisSetupPanel extends HTMLElement {
     this._data = null;
     this._plan = null;
     this._result = null;
+    this._force = false;
+    this._view = "habix";
+    this._cat = "tutte";
+    this._filter = "tutte";
+    this._query = "";
   }
   set hass(hass) {
     this._hass = hass;
+    this._syncMenu();
     if (!this._loaded) { this._loaded = true; this._load(); }
+  }
+  set narrow(narrow) { this._narrow = narrow; this._syncMenu(); }
+  _isNarrow() {
+    if (this._narrow !== undefined && this._narrow !== null) return Boolean(this._narrow);
+    return window.matchMedia("(max-width: 870px)").matches;
+  }
+  _syncMenu() {
+    const btn = this.shadowRoot?.querySelector("ha-menu-button");
+    if (btn) { btn.hass = this._hass; btn.narrow = this._isNarrow(); }
+    const bar = this.shadowRoot?.querySelector(".topbar");
+    if (bar) bar.classList.toggle("visibile", this._isNarrow());
+    const fallback = this.shadowRoot?.querySelector(".menu-fallback");
+    if (fallback) fallback.style.display = customElements.get("ha-menu-button") ? "none" : "";
   }
   async _ws(type, extra = {}) {
     return this._hass.callWS({ type, ...extra });
@@ -34,7 +53,7 @@ class JarvisSetupPanel extends HTMLElement {
     this._busy = true; this._render();
     try {
       this._result = await this._ws("jarvis_setup/apply",
-        { modules: [...this._modules], answers: this._answers, confirm: true });
+        { modules: [...this._modules], answers: this._answers, confirm: true, force: this._force });
       this._step = 5;
     } catch (e) { this._error = String(e.message || e); }
     this._busy = false; this._render();
@@ -43,7 +62,7 @@ class JarvisSetupPanel extends HTMLElement {
     const data = await this._ws("jarvis_setup/export", { modules: [...this._modules], answers: this._answers });
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "jarvis-setup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "habix-home-suite.json"; a.click();
   }
   async _import(file) {
     const payload = JSON.parse(await file.text());
@@ -55,7 +74,162 @@ class JarvisSetupPanel extends HTMLElement {
     this._result = await this._ws("jarvis_setup/rollback");
     this._step = 5; this._render();
   }
+  _navigate(path) {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed"));
+  }
+  _renderHabix() {
+    const habix = this._data?.habix;
+    const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
+    const qq = this._query.trim().toLowerCase();
+    const match = (item) => {
+      if (this._cat !== "tutte" && item.category !== this._cat) return false;
+      if (this._filter === "da-configurare" && item.status !== "needs_configuration") return false;
+      if (this._filter === "a-posto" && !["configured", "installed"].includes(item.status)) return false;
+      if (this._filter === "aggiornamenti" && !item.update_available) return false;
+      if (qq && !`${item.name} ${item.subtitle} ${item.description}`.toLowerCase().includes(qq)) return false;
+      return true;
+    };
+    const cats = habix?.categories || [];
+    const sideCats = [{ key: "tutte", name: "Tutte", icon: "🏠", count: counts.installed },
+      ...cats.map(c => ({ key: c.key, name: c.name, icon: c.icon, count: c.count }))];
+    const card = (item) => `
+      <article class="hcard">
+        <div class="hhead"><div class="hico">${item.icon}</div>
+          <div><strong>${this._esc(item.name)}</strong>
+          <span class="ver">${item.version ? "v" + this._esc(item.version) + " · " : ""}${this._esc(item.subtitle)}${item.entry_count > 1 ? " · " + item.entry_count + " configurazioni" : ""}</span></div></div>
+        <p>${this._esc(item.detail || item.description)}</p>
+        <div class="hrow"><span class="hchip ${item.status}">${this._esc(item.status_label)}</span>
+          ${item.update_available ? `<span class="hchip update">⬆ v${this._esc(item.latest_version)}</span>` : ""}
+          ${item.action ? `<button class="hapri ${item.action === "Configura" ? "primario" : ""}" data-open="${this._esc(item.action === "Configura" ? item.configure_path : item.open_path)}">${item.action}</button>` : ""}
+        </div>
+      </article>`;
+    let sections = "";
+    if (this._error) sections += `<div class="err">⚠️ ${this._esc(this._error)}</div>`;
+    if (!this._data) sections += `<div class="hcard">Rilevamento integrazioni in corso…</div>`;
+    else {
+      // Telefono: da configurare in testa quando si guarda tutto.
+      const needs = (habix.items || []).filter(i => i.status === "needs_configuration" && match(i));
+      if (this._cat === "tutte" && this._filter === "tutte" && needs.length)
+        sections += `<section class="cat needs"><div class="catHead">⚠ Da configurare <span>${needs.length}</span></div><div class="hgrid">${needs.map(card).join("")}</div></section>`;
+      for (const cat of cats) {
+        const items = cat.items.filter(match);
+        if (!items.length) continue;
+        sections += `<section class="cat"><div class="catHead">${cat.icon} ${this._esc(cat.name)} <span>${items.length} ${items.length === 1 ? "integrazione" : "integrazioni"}</span></div><div class="hgrid">${items.map(card).join("")}</div></section>`;
+      }
+      if (!sections) sections = `<div class="hcard">Nessuna integrazione corrisponde alla ricerca.</div>`;
+      const missing = habix.missing || [];
+      sections += `<div class="mancanti">${missing.length
+        ? `<b>Non installate:</b> ${missing.map(i => this._esc(i.name)).join(", ")}. Quando ne installi una, compare qui da sola.`
+        : `<b>Non installate:</b> nessuna altra integrazione Habix rilevata. Quando ne installi una nuova, compare qui da sola.`}</div>`;
+    }
+    const heroTitle = !this._data ? "Configurazione della casa"
+      : counts.needs_configuration ? "La tua casa è quasi a posto" : "La tua casa è a posto";
+    const heroText = !this._data ? "Rilevo le integrazioni installate…"
+      : `${counts.installed} integrazioni rilevate.${counts.needs_configuration ? ` ${counts.needs_configuration} ${counts.needs_configuration === 1 ? "ha" : "hanno"} ancora qualcosa da configurare.` : " Nessuna richiede configurazione."}`;
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}
+      *{box-sizing:border-box}
+      .topbar{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid rgba(127,127,127,.25)}
+      .menu-fallback{width:44px;height:44px;padding:0;display:none;place-items:center;border:0;background:transparent;color:inherit;font-size:24px;cursor:pointer}
+      .topbar.narrow .menu-fallback{display:grid}
+      .logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,#00c2ff,#7c4dff);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:#fff;flex:none}
+      .topbar strong{font-size:19px;display:block}.topbar small{opacity:.65}
+      .spacer{flex:1}.admin{opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
+      .setupBtn{border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;border-radius:999px;padding:9px 16px;font-weight:700;cursor:pointer}
+      .layout{display:grid;grid-template-columns:230px 1fr;max-width:1280px;margin:0 auto}
+      .side{border-right:1px solid rgba(127,127,127,.22);padding:18px 14px}
+      .side button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:inherit;padding:11px 12px;border-radius:12px;font-size:15px;margin-bottom:4px;cursor:pointer}
+      .side button.attiva{background:linear-gradient(90deg,rgba(0,194,255,.18),rgba(124,77,255,.18));font-weight:700}
+      .side .n{margin-left:auto;background:rgba(127,127,127,.25);border-radius:999px;padding:1px 8px;font-size:12px}
+      .main{padding:22px;min-width:0}
+      .hero{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,rgba(0,194,255,.14),rgba(124,77,255,.14));border:1px solid rgba(127,127,127,.3);border-radius:18px;padding:18px 20px}
+      .hero h2{margin:0;font-size:21px}.hero p{margin:5px 0 0;opacity:.8;font-size:14px;line-height:1.5}
+      .stat{margin-left:auto;display:flex;gap:10px}.stat div{background:var(--card-background-color,#171c23);border:1px solid rgba(127,127,127,.3);border-radius:14px;padding:10px 16px;text-align:center}
+      .stat b{font-size:21px;display:block}.stat span{font-size:12px;opacity:.65}
+      .search{width:100%;margin:18px 0 6px;background:var(--card-background-color,#1c2128);border:1px solid rgba(127,127,127,.35);border-radius:14px;padding:13px 16px;color:inherit;font-size:15px}
+      .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+      .chips button{border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer}
+      .chips button.sel{background:#00a6d6;border-color:#00a6d6;color:#fff;font-weight:700}
+      .cat{margin-top:24px}.catHead{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:700;margin-bottom:12px}
+      .catHead span{margin-left:auto;opacity:.6;font-size:13px;font-weight:400}
+      .hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+      .hcard{background:var(--card-background-color,#1c2128);border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+      .hhead{display:flex;align-items:center;gap:11px}.hico{width:44px;height:44px;border-radius:13px;background:rgba(127,127,127,.18);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+      .hcard strong{font-size:16px;display:block}.ver{opacity:.6;font-size:12px}
+      .hcard p{margin:0;opacity:.82;font-size:13.5px;line-height:1.45;flex:1}
+      .hrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .hchip{border:1px solid;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+      .hchip.configured{color:#43a047}.hchip.needs_configuration{color:#ffa600}.hchip.installed{color:#9e9e9e}.hchip.update{color:#42a5f5}
+      .hapri{margin-left:auto;background:rgba(127,127,127,.28);color:inherit;border:0;border-radius:11px;padding:9px 18px;font-size:14px;font-weight:700;cursor:pointer}
+      .hapri.primario{background:linear-gradient(90deg,#00a6d6,#7c4dff);color:#fff}
+      .mancanti{margin-top:26px;border:1px dashed rgba(127,127,127,.4);border-radius:16px;padding:16px 18px;opacity:.85;font-size:14px;line-height:1.6}
+      .err{border-radius:18px;padding:14px;margin:12px 0;background:#7f1d1d;color:#fee2e2}
+      .bottomnav{display:none}
+      @media(max-width:870px){
+        .layout{grid-template-columns:1fr}.side{display:none}.main{padding:16px 16px 86px}
+        .hgrid{grid-template-columns:1fr}.stat{margin-left:0;width:100%}.stat div{flex:1}
+        .admin{display:none}.hero h2{font-size:19px}
+        .cat.needs{display:block}
+        .bottomnav{display:flex;justify-content:space-around;position:fixed;left:0;right:0;bottom:0;border-top:1px solid rgba(127,127,127,.3);background:var(--card-background-color,#171c23);padding:8px 2px calc(8px + env(safe-area-inset-bottom));z-index:5}
+        .bottomnav button{background:transparent;border:0;color:inherit;opacity:.7;font-size:11px;cursor:pointer;padding:2px 6px}
+        .bottomnav button b{display:block;font-size:19px}
+        .bottomnav button.attiva{opacity:1;color:#42a5f5;font-weight:700}
+      }
+      @media(min-width:871px){.cat.needs{display:none}}
+    </style>
+    <div class="topbar ${this._isNarrow() ? "narrow" : ""}">
+      <ha-menu-button></ha-menu-button>
+      <button class="menu-fallback" id="menuBtn" aria-label="Apri barra laterale Home Assistant">☰</button>
+      <div class="logo">H</div>
+      <div><strong>Habix Home Suite</strong><small>Configurazione della casa</small></div>
+      <div class="spacer"></div>
+      <button class="setupBtn" id="toSetup">Setup guidato</button>
+      <span class="admin">Solo amministratori</span>
+    </div>
+    <div class="layout">
+      <nav class="side">${sideCats.map(c => `<button data-cat="${c.key}" class="${this._cat === c.key ? "attiva" : ""}">${c.icon} ${this._esc(c.name)} <span class="n">${c.count}</span></button>`).join("")}</nav>
+      <div class="main">
+        <div class="hero"><div><h2>${heroTitle}</h2><p>${heroText}</p></div>
+          <div class="stat"><div><b>${counts.installed}</b><span>installate</span></div>
+          <div><b style="color:#ffa600">${counts.needs_configuration}</b><span>da configurare</span></div>
+          <div><b style="color:#43a047">${counts.ok}</b><span>a posto</span></div></div></div>
+        <input class="search" id="search" type="search" placeholder="🔍 Cerca un'integrazione…" value="${this._esc(this._query)}">
+        <div class="chips">${[["tutte", "Tutte"], ["da-configurare", "Da configurare"], ["a-posto", "A posto"], ["aggiornamenti", "Aggiornamenti"]].map(([k, label]) => `<button data-filter="${k}" class="${this._filter === k ? "sel" : ""}">${label}</button>`).join("")}</div>
+        ${sections}
+      </div>
+    </div>
+    <nav class="bottomnav">${[["tutte", "🏠", "Tutte"], ["da-fare", "⚠", "Da fare"], ["casa", "🛒", "Casa"], ["energia", "⚡", "Energia"], ["sistema", "🩺", "Sistema"]].map(([k, icon, label]) => `<button data-bottom="${k}" class="${(k === "da-fare" ? this._filter === "da-configurare" : this._cat === k && this._filter === "tutte") ? "attiva" : ""}"><b>${icon}</b>${label}</button>`).join("")}</nav>`;
+    const q = s => this.shadowRoot.querySelector(s);
+    this._syncMenu();
+    if (q("#menuBtn")) q("#menuBtn").onclick = () => this.dispatchEvent(
+      new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    if (q("#toSetup")) q("#toSetup").onclick = () => { this._view = "setup"; this._render(); };
+    this.shadowRoot.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => {
+      this._cat = b.dataset.cat; this._filter = "tutte"; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => {
+      this._filter = b.dataset.filter; this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-bottom]").forEach(b => b.onclick = () => {
+      const k = b.dataset.bottom;
+      if (k === "da-fare") { this._cat = "tutte"; this._filter = "da-configurare"; }
+      else { this._cat = k; this._filter = "tutte"; }
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-open]").forEach(b => b.onclick = () =>
+      this._navigate(b.dataset.open));
+    const search = q("#search");
+    if (search) search.oninput = () => {
+      this._query = search.value;
+      const pos = search.selectionStart;
+      this._render();
+      const again = this.shadowRoot.querySelector("#search");
+      if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+    };
+  }
   _render() {
+    if (this._view === "habix") return this._renderHabix();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -67,7 +241,7 @@ class JarvisSetupPanel extends HTMLElement {
         <div class="card"><h3>🏠 Home Assistant</h3><p>${this._esc(d.location_name || "Casa")} · versione ${this._esc(d.ha_version)}</p></div>
         <div class="card"><h3>👥 Utenti e persone</h3><p>${(d.users || []).map(u => this._esc(u.name) + (u.is_admin ? " (admin)" : "")).join(", ") || "—"}</p><p class="muted">${(d.persons || []).length} persone rilevate</p></div>
         <div class="card"><h3>💾 Backup</h3><p>${d.backup?.last_success ? "Ultimo riuscito: " + this._esc(d.backup.last_success) : "⚠️ Nessun backup riuscito rilevato"}</p></div>
-        <div class="card"><h3>🧩 Integrazioni Jarvis</h3><p>${(d.configured_domains || []).filter(x => /jarvis|home_doctor|fracarro|caleffi|serit|giardino|indici|appliance|water/.test(x)).join(", ") || "nessuna ancora"}</p></div>
+        <div class="card"><h3>🧩 Integrazioni Habix</h3><p>${(d.configured_domains || []).filter(x => /smart_basket|reminder_hub|home_doctor|fracarro|caleffi|serit|giardino|indici|appliance|jarvis_cards/.test(x)).join(", ") || "nessuna ancora"}</p></div>
       </div>`;
     } else if (this._step === 1) {
       body += `<div class="grid">` + Object.entries(this._data.modules).map(([key, m]) => `
@@ -89,6 +263,11 @@ class JarvisSetupPanel extends HTMLElement {
     } else if (this._step === 3 || this._step === 4) {
       body += `<div class="card"><h3>📋 Piano</h3>` + (this._plan?.steps || []).map(s =>
         `<div class="planRow"><div><b>${this._esc(s.title)}</b><small>${this._esc(s.detail)}</small></div>${chip(s.status)}</div>`).join("") + `</div>`;
+      const guard = this._plan?.guard;
+      if (guard?.blocked) body += `<div class="card warn"><h3>⛔ Casa già configurata</h3>
+        ${guard.reasons.map(r => `<p>${this._esc(r)}</p>`).join("")}
+        <p>Il rilevamento e il piano restano consultabili; l'applicazione è bloccata per non creare doppioni.</p>
+        <label class="row"><input type="checkbox" id="forceApply" ${this._force ? "checked" : ""}> Forza comunque: so che verranno create plance parallele ed eventuali doppioni</label></div>`;
       if (this._step === 4) body += `<div class="card warn"><h3>⚠️ Prima di applicare</h3>
         <p>Viene salvato uno snapshot di rollback. Le plance esistenti non vengono sovrascritte.
         Installazioni e riavvii restano da confermare nel Marketplace quando richiesto.</p></div>`;
@@ -102,6 +281,9 @@ class JarvisSetupPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#eee)}
       .wrap{max-width:1080px;margin:0 auto;padding:18px}
+      .topbar{display:none;align-items:center;gap:8px;margin-bottom:10px}.topbar.visibile{display:flex}
+      .menu-fallback{width:44px;height:44px;padding:0;display:none;place-items:center;border:0;background:transparent;color:inherit;font-size:24px;cursor:pointer}
+      .topbar.visibile .menu-fallback{display:grid}
       h1{font-size:28px;margin:4px 0} .sub{opacity:.75;margin-bottom:16px}
       .steps{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
       .step{padding:8px 12px;border-radius:999px;background:rgba(127,127,127,.18);font-size:13px}
@@ -122,22 +304,31 @@ class JarvisSetupPanel extends HTMLElement {
       .bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
       button.act{padding:13px 20px;border-radius:999px;border:0;background:#facc15;color:#111;font-weight:800;cursor:pointer}
       button.ghost{background:rgba(127,127,127,.2);color:inherit}
+      button.act:disabled{opacity:.45;cursor:not-allowed}
       @media(max-width:640px){.wrap{padding:12px}h1{font-size:23px}.grid{grid-template-columns:1fr 1fr}.mod{padding:13px}}
     </style><div class="wrap">
-      <h1>🪄 Jarvis Setup</h1><div class="sub">Installa e configura l'ecosistema Jarvis passo passo. Niente viene applicato senza il tuo ok.</div>
+      <nav class="topbar" aria-label="Navigazione pannello">
+        <ha-menu-button></ha-menu-button>
+        <button class="menu-fallback" id="menuBtn" aria-label="Apri barra laterale Home Assistant">☰</button>
+      </nav>
+      <h1>🪄 Setup guidato</h1><div class="sub">Installa e configura le integrazioni Habix passo passo. Niente viene applicato senza il tuo ok. Il setup non crea plance.</div>
       <div class="steps">${steps.map((s, i) => `<span class="step ${i === this._step ? "on" : ""}">${i + 1}. ${s}</span>`).join("")}</div>
       ${body}
       <div class="bar">
+        <button class="act ghost" id="toHabix">← Habix Home Suite</button>
         ${this._step > 0 && this._step < 5 ? `<button class="act ghost" id="back">Indietro</button>` : ""}
         ${this._step < 2 ? `<button class="act" id="next">Avanti</button>` : ""}
         ${this._step === 2 ? `<button class="act" id="plan">Vedi piano</button>` : ""}
         ${this._step === 3 ? `<button class="act" id="toApply">Applica…</button>` : ""}
-        ${this._step === 4 ? `<button class="act" id="apply" ${this._busy ? "disabled" : ""}>${this._busy ? "Applico…" : "Conferma e applica"}</button>` : ""}
+        ${this._step === 4 ? `<button class="act" id="apply" ${this._busy || (this._plan?.guard?.blocked && !this._force) ? "disabled" : ""}>${this._busy ? "Applico…" : "Conferma e applica"}</button>` : ""}
         <button class="act ghost" id="export">Esporta configurazione</button>
         <label class="act ghost" style="display:inline-block">Importa<input id="import" type="file" accept="application/json" hidden></label>
         ${this._data?.has_snapshot ? `<button class="act ghost" id="rollback">Rollback</button>` : ""}
       </div></div>`;
     const q = s => this.shadowRoot.querySelector(s);
+    this._syncMenu();
+    if (q("#menuBtn")) q("#menuBtn").onclick = () => this.dispatchEvent(
+      new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
     this.shadowRoot.querySelectorAll("[data-mod]").forEach(b => b.onclick = () => {
       const k = b.dataset.mod;
       this._modules.has(k) ? this._modules.delete(k) : this._modules.add(k);
@@ -152,13 +343,17 @@ class JarvisSetupPanel extends HTMLElement {
     if (q("#groupName")) q("#groupName").onchange = e => this._answers.notify_group_name = e.target.value.trim() || "famiglia";
     if (q("#todoEntity")) q("#todoEntity").onchange = e => this._answers.todo_entity = e.target.value;
     if (q("#next")) q("#next").onclick = () => { this._step++; this._render(); };
+    if (q("#toHabix")) q("#toHabix").onclick = () => { this._view = "habix"; this._render(); };
     if (q("#back")) q("#back").onclick = () => { this._step--; this._render(); };
     if (q("#plan")) q("#plan").onclick = () => this._makePlan();
     if (q("#toApply")) q("#toApply").onclick = () => { this._step = 4; this._render(); };
+    if (q("#forceApply")) q("#forceApply").onchange = e => { this._force = e.target.checked; this._render(); };
     if (q("#apply")) q("#apply").onclick = () => this._apply();
     if (q("#export")) q("#export").onclick = () => this._export();
     if (q("#import")) q("#import").onchange = e => e.target.files[0] && this._import(e.target.files[0]);
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-customElements.define("jarvis-setup-panel", JarvisSetupPanel);
+const PANEL_TAG = "habix-home-suite-panel-0-2-0";
+if (!customElements.get(PANEL_TAG))
+  customElements.define(PANEL_TAG, HabixHomeSuitePanel);

@@ -1,56 +1,62 @@
-# Jarvis Setup
+# Habix Home Suite
 
-Wizard guidato per installare e configurare l'ecosistema Jarvis su una casa
-Home Assistant nuova, senza rifare a mano repository, dashboard e automazioni.
+Meno cose a cui pensare: la configurazione delle integrazioni Habix in
+un'unica pagina, raggruppata per categoria.
+
+![Habix Home Suite](docs/habix-home-suite.png)
 
 ## Come funziona
 
-Aggiungi l'integrazione **Jarvis Setup**, poi apri il pannello **Jarvis Setup**
-nella barra laterale (solo amministratori). Sei passi:
+Aggiungi l'integrazione **Habix Home Suite**, poi apri il pannello
+**Habix Home Suite** nella barra laterale (solo amministratori).
 
-1. **Rilevamento** — versione Home Assistant, utenti, persone, telefoni per le
-   notifiche, backup, integrazioni e plance già presenti.
-2. **Moduli** — Base, Sicurezza, Riscaldamento, Energia, Rifiuti,
-   Elettrodomestici, Spesa, Giardino, Acqua.
-3. **Casa e persone** — destinatari del gruppo notifiche famiglia, lista spesa.
-4. **Piano** — elenco esplicito: cosa installa, cosa configura, cosa resta
-   manuale. Niente viene applicato senza conferma.
-5. **Applica** — snapshot di rollback prima di modificare; le plance esistenti
-   non vengono mai sovrascritte.
-6. **Verifica** — health check finale con punteggio e voci da completare.
+La pagina rileva le integrazioni Habix installate e le mostra raggruppate:
 
-## Moduli e integrazioni
+- **Casa quotidiana** — Smart Basket, Reminder Hub, Waste Collection Calendar
+- **Sicurezza** — Fracarro Defender
+- **Energia e clima** — Caleffi CODE, Indici Energia, Appliance Monitor
+- **Acqua e giardino** — Water & Garden Control
+- **Sistema** — Home Doctor, Jarvis Cards
 
-| Modulo | Integrazioni | Plance |
-|---|---|---|
-| Base | Jarvis Cards, Jarvis API, Home Doctor | Home |
-| Sicurezza | Fracarro Defender | Sicurezza |
-| Riscaldamento | Caleffi CODE | Riscaldamento |
-| Energia | Indici Energia | Consumi |
-| Rifiuti | Serit Rifiuti | — |
-| Elettrodomestici | Appliance Monitor | Elettrodomestici |
-| Spesa | Jarvis Cards (lista `todo`) | Spesa (nascosta, da pulsante) |
-| Giardino | Giardino | Giardino |
-| Acqua | Water Monitor *(non ancora pubblicato: segnalato, non installato)* | — |
+Ogni scheda mostra versione e stato scritto per esteso
+(**✓ Configurata**, **⚠ Da configurare**, **Installata**) e un pulsante:
 
-Le integrazioni vengono aggiunte dal Marketplace (ponte Jarvis API dove
-disponibile); installazione e riavvio restano da confermare dall'utente.
-Le automazioni standard nascono con categoria ed etichetta dello stesso nome.
+- **Apri** — pagina propria dell'integrazione (Reminder Hub, Home Doctor)
+  o sua pagina in Impostazioni Home Assistant;
+- **Configura** — pagina dell'integrazione in Impostazioni, quando è
+  installata ma non ancora configurata o non attiva.
+
+Ricerca, filtri (Tutte / Da configurare / A posto / Aggiornamenti) e
+categorie laterali su desktop; su telefono le da-configurare sono in testa
+e le categorie in basso. Le integrazioni non installate sono elencate in
+fondo: quando ne installi una nuova, compare da sola.
+
+## Setup guidato
+
+Dal pulsante **Setup guidato** resta il percorso per una casa nuova:
+rilevamento, moduli, persone/notifiche, piano esplicito, applicazione solo
+dopo conferma, verifica finale. Il setup **non crea plance**: non può
+sapere quante stanze ha una casa. Su una casa già configurata
+l'applicazione è bloccata lato server (forzatura solo esplicita), per non
+duplicare automazioni o riscrivere i destinatari notifiche.
 
 ## Principi
 
-- **Nessun default personale, nessuna credenziale nel wizard**: codici
-  allarme, account e password si inseriscono solo nelle singole integrazioni.
+- **Nessun default personale, nessuna credenziale**: codici allarme,
+  account e password si inseriscono solo nelle singole integrazioni.
 - **Piano prima, applicazione dopo conferma**, con snapshot di rollback.
-- **Export/import** della configurazione in JSON (`jarvis-setup/1`), con
-  rimozione automatica di chiavi sensibili.
+- **Export/import** JSON (`habix-home-suite/1`, accettato anche il vecchio
+  `jarvis-setup/1`), con rimozione automatica di chiavi sensibili.
 - Ciò che l'API non può fare viene dichiarato come passo manuale, mai
   presentato come riuscito.
 
-## Limiti noti (v0.1.0)
+## Migrazione da Jarvis Setup
 
-- Pairing hardware, lavori elettrici e scelte personali restano fuori.
-- Alcune creazioni (plance/automazioni) dipendono dagli handler websocket
-  disponibili nella versione di Home Assistant: in assenza, il wizard genera
-  il contenuto e lo segnala come passo manuale.
-- Water Monitor non è ancora pubblicato.
+Habix Home Suite è l'evoluzione di Jarvis Setup. Per compatibilità
+restano invariati dominio (`jarvis_setup`), config entry, dati salvati e
+comandi websocket: aggiornando non si perde nulla e la entry esistente
+viene rinominata automaticamente. Il pannello si apre da
+`/habix-home-suite`; il vecchio percorso `/jarvis-setup` continua a
+funzionare (nascosto dalla barra laterale). Il repository è stato
+rinominato in `ha-habix-home-suite`: stesso repository, aggiornamenti
+Marketplace e cronologia preservati.

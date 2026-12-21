@@ -1,4 +1,4 @@
-"""Diagnostica Jarvis Setup: nessun dato personale o credenziale."""
+"""Diagnostica Habix Home Suite: nessun dato personale o credenziale."""
 
 from __future__ import annotations
 

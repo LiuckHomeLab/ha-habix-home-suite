@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Jarvis Setup",
-        "description": "Wizard guidato per installare e configurare l'ecosistema Jarvis. Dopo la creazione apri «Jarvis Setup» nella barra laterale."
+        "title": "Habix Home Suite",
+        "description": "Configurazione raggruppata delle integrazioni Habix. Dopo la creazione apri «Habix Home Suite» nella barra laterale."
       }
     },
     "abort": {
-      "already_configured": "Jarvis Setup è già configurato."
+      "already_configured": "Habix Home Suite è già configurata."
     }
   }
 }

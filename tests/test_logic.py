@@ -1,4 +1,4 @@
-"""Test logica pura Jarvis Setup (nessun Home Assistant richiesto)."""
+"""Test logica pura Habix Home Suite (nessun Home Assistant richiesto)."""
 
 import sys
 from pathlib import Path
@@ -19,10 +19,11 @@ module.__path__ = [str(pkg)]
 sys.modules["jarvis_setup"] = module
 from jarvis_setup.logic import (  # noqa: E402
     MODULES,
+    apply_guard,
     automation_templates,
     build_plan,
-    dashboard_template,
     export_config,
+    habix_overview,
     health_check,
     import_config,
     rollback_plan,
@@ -45,8 +46,9 @@ ANSWERS = {"notify_recipients": ["notify.mobile_app_telefono"],
 def test_modules_complete():
     assert list(MODULES) == ["base", "sicurezza", "riscaldamento", "energia",
                              "rifiuti", "elettrodomestici", "spesa",
-                             "giardino", "acqua"]
-    assert MODULES["acqua"]["integrations"][0]["published"] is False
+                             "promemoria", "giardino", "acqua"]
+    # Il setup non crea plance: non può sapere le stanze di una casa.
+    assert all(not m["dashboards"] for m in MODULES.values())
 
 
 def test_integrations_dedup():
@@ -59,8 +61,8 @@ def test_plan_statuses():
     by_title = {s["title"]: s["status"] for s in plan["steps"]}
     assert by_title["Jarvis Cards"] == "done"
     assert by_title["Home Doctor"] == "install"
-    assert by_title["Water Monitor"] == "manual"
-    assert by_title["Plancia Home"] == "done"
+    assert by_title["Water & Garden Control"] == "install"
+    assert not any(s["kind"] == "dashboard" for s in plan["steps"])
     assert plan["steps"][0]["kind"] == "backup"
     assert plan["steps"][-1]["kind"] == "health"
 
@@ -70,14 +72,6 @@ def test_automation_category_label():
     assert autos and autos[0]["category"] == autos[0]["labels"][0] == "Sicurezza"
     assert automation_templates(["base"], ANSWERS) == []
 
-
-def test_dashboard_templates():
-    spesa = dashboard_template("spesa", ANSWERS)
-    card = spesa["views"][0]["cards"][0]
-    assert card["type"] == "custom:jarvis-shopping-card"
-    assert card["notify_service"] == "notify.famiglia"
-    home = dashboard_template("home", {})
-    assert home["views"][0]["cards"][0]["type"] == "custom:jarvis-grid-card"
 
 
 def test_health():
@@ -115,9 +109,79 @@ def test_sanitize_and_rollback():
         "delete_dashboard", "delete_automation", "restore_options"]
 
 
+def test_guard_blocks_configured_house():
+    # Casa già configurata: applicare duplicherebbe automazione/notify.
+    detection = {"configured_domains": ["jarvis_cards", "jarvis_api",
+                                        "home_doctor", "fracarro_defender"],
+                 "dashboards": ["dashboard-home-ui", "lista-spesa"]}
+    guard = apply_guard(["base", "sicurezza"], detection, ANSWERS)
+    assert guard["blocked"] is True
+    assert guard["new_dashboards"] == []
+    assert guard["missing"] == []
+    assert build_plan(["base"], detection, ANSWERS)["guard"]["blocked"] is True
+
+
+def test_guard_allows_new_house():
+    # Manca qualcosa da installare: percorso normale, nessun blocco.
+    guard = apply_guard(["base", "sicurezza"], DETECTION, ANSWERS)
+    assert guard["blocked"] is False
+    assert "Home Doctor" in guard["missing"]
+
+
+def test_guard_allows_when_nothing_would_change():
+    # Tutto presente, niente notify/automazioni da duplicare.
+    detection = {"configured_domains": ["jarvis_cards", "jarvis_api",
+                                        "home_doctor"],
+                 "dashboards": []}
+    guard = apply_guard(["base"], detection, {})
+    assert guard["blocked"] is False
+
+
+def test_habix_overview_statuses():
+    detection = {
+        "integrations": {
+            "smart_basket": {"installed": True, "version": "0.2.0",
+                             "entries": [{"state": "loaded"}]},
+            "reminder_hub": {"installed": True, "version": "0.1.14",
+                             "entries": []},
+            "home_doctor": {"installed": True, "version": "0.10.2",
+                            "entries": [{"state": "setup_error"}]},
+            "jarvis_cards": {"installed": True, "version": "0.3.37",
+                             "entries": []},
+        },
+        "updates": [{"entity_id": "update.smart_basket_update",
+                     "name": "Smart Basket", "installed_version": "0.2.0",
+                     "latest_version": "0.2.1"}],
+    }
+    overview = habix_overview(detection)
+    by_domain = {i["domain"]: i for i in overview["items"]}
+    assert by_domain["smart_basket"]["status"] == "configured"
+    assert by_domain["smart_basket"]["action"] == "Apri"
+    assert by_domain["smart_basket"]["update_available"] is True
+    assert by_domain["reminder_hub"]["status"] == "needs_configuration"
+    assert by_domain["reminder_hub"]["action"] == "Configura"
+    assert by_domain["reminder_hub"]["configure_path"] == \
+        "/config/integrations/integration/reminder_hub"
+    assert by_domain["home_doctor"]["status"] == "needs_configuration"
+    assert by_domain["jarvis_cards"]["status"] == "installed"
+    assert overview["counts"] == {"installed": 4, "needs_configuration": 2,
+                                  "ok": 2, "updates": 1}
+    assert {i["domain"] for i in overview["missing"]} >= {"caleffi_code"}
+    assert [c["key"] for c in overview["categories"]] == [
+        "casa", "sistema"]
+
+
+def test_import_legacy_jarvis_setup_schema():
+    imported = import_config({"schema": "jarvis-setup/1",
+                              "modules": ["base"], "answers": {}})
+    assert imported["modules"] == ["base"]
+    assert export_config(["base"], {})["schema"] == "habix-home-suite/1"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
             fn()
             print("ok", name)
     print("tutti i test superati")
+
