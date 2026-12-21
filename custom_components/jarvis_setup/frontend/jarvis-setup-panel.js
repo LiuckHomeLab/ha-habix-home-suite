@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.3 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.4 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();

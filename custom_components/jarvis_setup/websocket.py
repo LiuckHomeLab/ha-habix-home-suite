@@ -7,6 +7,8 @@ quando il ponte è disponibile, altrimenti passo manuale dichiarato.
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 from typing import Any
 
@@ -169,17 +171,30 @@ async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
     if not callable(handler):
         return None
     result: dict[str, Any] = {}
+    done = asyncio.Event()
 
     class _Conn:
         def send_result(self, _id, res=None):
             result["result"] = res
+            done.set()
 
         def send_error(self, _id, code, message):
             result["error"] = {"code": code, "message": message}
+            done.set()
 
         user = connection.user
 
-    await handler(hass, _Conn(), {"id": 1, "type": msg_type, **payload})
+    # async_response registra un callback sincrono che schedula il task
+    # e ritorna None: non va atteso, va attesa la risposta su _Conn.
+    returned = handler(hass, _Conn(), {"id": 1, "type": msg_type, **payload})
+    if inspect.isawaitable(returned):
+        await returned
+    if not done.is_set():
+        try:
+            await asyncio.wait_for(done.wait(), timeout=10)
+        except TimeoutError:
+            return {"error": {"code": "timeout",
+                              "message": f"{msg_type} senza risposta"}}
     return result
 
 
