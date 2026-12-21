@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="custom_components/jarvis_setup/brand/logo.png" alt="Habix Home Suite" width="520">
+</p>
+
 # Habix Home Suite
 
 Meno cose a cui pensare: la configurazione delle integrazioni Habix in

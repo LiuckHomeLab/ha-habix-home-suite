@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.1 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.3.2 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -45,6 +45,30 @@ class HabixHomeSuitePanel extends HTMLElement {
     this._render();
   }
   _esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  // Loghi Habix v4 (SVG inline, stessi tracciati dei PNG brand):
+  // gradiente #0091c9 -> #673ab7, accento ambra #f5b301, tratto tondo.
+  _logo(domain) {
+    const L = {
+      habix: [["g", 10, "M18 46 L50 18 L82 46"], ["a", 9, "M20 68 Q35 55 50 68 T80 68"], ["f", 9, "M20 84 Q35 71 50 84 T80 84"]],
+      smart_basket: [["g", 9.5, "M34 43 C34 22 66 22 66 43"], ["a", 9, "M18 45 H82"], ["g", 9.5, "M25 51 L31 81 H69 L75 51"], ["f", 7.5, "M38 66 Q44 60 50 66 T62 66"]],
+      reminder_hub: [["g", 9.5, "M50 27 V19"], ["g", 9.5, "M31 74 V51 C31 34 39 27 50 27 C61 27 69 34 69 51 V74"], ["a", 9, "M23 74 H77"], ["f", 7.5, "M42 83 Q50 90 58 83"]],
+      serit_rifiuti: [["g", 9.5, "M40 35 Q50 24 60 35"], ["a", 9, "M19 37 H81"], ["g", 9.5, "M28 47 L33 84 H67 L72 47"], ["f", 8, "M42 58 V72"], ["f", 8, "M58 58 V72"]],
+      fracarro_defender: [["g", 9.5, "M50 14 L78 24 V48 C78 68 66 79 50 87 C34 79 22 68 22 48 V24 Z"], ["a", 8.5, "M42.5 43 a7.5 7.5 0 1 0 15 0 a7.5 7.5 0 1 0 -15 0"], ["a", 8.5, "M50 51 V66"]],
+      caleffi_code: [["a", 7.5, "M40 29 Q35 21 40 14"], ["a", 7.5, "M60 29 Q55 21 60 14"], ["g", 9.5, "M31 38 H69 A8 8 0 0 1 77 46 V66 A8 8 0 0 1 69 74 H31 A8 8 0 0 1 23 66 V46 A8 8 0 0 1 31 38 Z"], ["f", 7.5, "M38 47 V65"], ["f", 7.5, "M50 47 V65"], ["f", 7.5, "M62 47 V65"], ["g", 9, "M32 74 V84"], ["g", 9, "M68 74 V84"]],
+      indici_energia: [["g", 9.5, "M20 64 L37 48 L51 56 L76 30"], ["a", 9, "M62 29 H77 V44"], ["f", 9, "M18 84 H82"]],
+      appliance_monitor: [["g", 9.5, "M32 18 H68 A10 10 0 0 1 78 28 V72 A10 10 0 0 1 68 82 H32 A10 10 0 0 1 22 72 V28 A10 10 0 0 1 32 18 Z"], ["a", 8, "M61 27 H69"], ["f", 8.5, "M33 57 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0"], ["a", 7.5, "M39 57 Q44.5 51 50 57 T61 57"]],
+      giardino: [["g", 9.5, "M50 13 C63 31 75 44 75 59 C75 74 64 85 50 85 C36 85 25 74 25 59 C25 44 37 31 50 13 Z"], ["a", 8, "M50 75 V57"], ["a", 7.5, "M50 60 Q50 43 66 42 Q65 58 50 60"]],
+      home_doctor: [["g", 9.5, "M50 85 C29 69 19 56 19 41 C19 27 29 20 39 22 C45 23 49 28 50 33 C51 28 55 23 61 22 C71 20 81 27 81 41 C81 56 71 69 50 85 Z"], ["a", 8, "M28 52 H40 L45 41 L52 63 L56 52 H72"]],
+      jarvis_cards: [["f", 9, "M45 18 H73 A9 9 0 0 1 82 27 V51 A9 9 0 0 1 73 60 H45 A9 9 0 0 1 36 51 V27 A9 9 0 0 1 45 18 Z"], ["b", 0, "M27 40 H55 A9 9 0 0 1 64 49 V73 A9 9 0 0 1 55 82 H27 A9 9 0 0 1 18 73 V49 A9 9 0 0 1 27 40 Z"], ["g", 9.5, "M27 40 H55 A9 9 0 0 1 64 49 V73 A9 9 0 0 1 55 82 H27 A9 9 0 0 1 18 73 V49 A9 9 0 0 1 27 40 Z"], ["a", 8, "M30 56 H52"], ["f", 8, "M30 68 H44"]],
+    }[domain];
+    if (!L) return "";
+    const gid = `habix-grad-${domain}`;
+    const paths = L.map(([k, w, d]) => k === "b"
+      ? `<path d="${d}" fill="#f4f6f8" stroke="none"/>`
+      : `<path d="${d}" fill="none" stroke="${k === "a" ? "#f5b301" : `url(#${gid})`}" stroke-width="${w}"${k === "f" ? ' opacity=".55"' : ""} stroke-linecap="round" stroke-linejoin="round"/>`).join("");
+    return `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0091c9"/><stop offset="1" stop-color="#673ab7"/></linearGradient></defs>${paths}</svg>`;
+  }
+
   async _makePlan() {
     const res = await this._ws("jarvis_setup/plan", { modules: [...this._modules], answers: this._answers });
     this._plan = res.plan; this._health = res.health; this._step = 3; this._render();
@@ -137,7 +161,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
       .wwrap{max-width:980px;margin:auto;padding:20px}.wtop{display:flex;align-items:center;gap:14px}
       .wback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
-      .wicon{width:52px;height:52px;border-radius:16px;background:#173d2a;display:grid;place-items:center;font-size:28px}
+      .wicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;display:grid;place-items:center;font-size:28px;flex:none}.wicon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.wsub{opacity:.65}.wsummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .wpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
       .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.wcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}
@@ -157,7 +181,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:700px){.wgrid{grid-template-columns:1fr}.wwrap{padding:14px}h1{font-size:24px}}
     </style><main class="wwrap">
       <div class="wtop"><button class="wback" id="wBack" aria-label="Torna a Habix">‹</button>
-      <div class="wicon">♻️</div><div><h1>Raccolta rifiuti</h1><div class="wsub">Habix Home Suite · Casa quotidiana</div></div></div>
+      <div class="wicon">${this._logo("serit_rifiuti")}</div><div><h1>Raccolta rifiuti</h1><div class="wsub">Habix Home Suite · Casa quotidiana</div></div></div>
       ${this._wasteError ? `<div class="werr">⚠️ ${this._esc(this._wasteError)}</div>` : ""}${body}</main>`;
     const q = s => this.shadowRoot.querySelector(s);
     q("#wBack").onclick = () => { this._view = "habix"; this._render(); };
@@ -285,7 +309,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
       .wwrap{max-width:980px;margin:auto;padding:20px}.wtop{display:flex;align-items:center;gap:14px}
       .wback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
-      .wicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(0,194,255,.28),rgba(124,77,255,.32));display:grid;place-items:center;font-size:28px;flex:none}
+      .wicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;display:grid;place-items:center;font-size:28px;flex:none}.wicon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.wsub{opacity:.65}.wsummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .wpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.wpill.dwarn{background:#3a2f10;color:#ffd54f}
       .admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
@@ -313,7 +337,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:700px){.wgrid{grid-template-columns:1fr}.dlinks{grid-template-columns:1fr 1fr}.wwrap{padding:14px}h1{font-size:24px}.admin{display:none}input,select{max-width:160px}}
     </style><main class="wwrap">
       <div class="wtop"><button class="wback" id="dBack" aria-label="Torna a Habix">‹</button>
-      <div class="wicon">🩺</div><div><h1>Home Doctor</h1><div class="wsub">Habix Home Suite · Sistema</div></div>
+      <div class="wicon">${this._logo("home_doctor")}</div><div><h1>Home Doctor</h1><div class="wsub">Habix Home Suite · Sistema</div></div>
       <span class="admin">Solo amministratori</span></div>
       ${this._doctorError ? `<div class="werr">⚠️ ${this._esc(this._doctorError)}</div>` : ""}${body}</main>`;
     const q = s => this.shadowRoot.querySelector(s);
@@ -422,7 +446,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
       .iwrap{max-width:980px;margin:auto;padding:20px 20px 28px}.itop{display:flex;align-items:center;gap:14px}
       .iback{font-size:30px;line-height:1;background:transparent;border:0;color:inherit;cursor:pointer;padding:4px 8px}
-      .iicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(245,179,1,.30),rgba(0,166,214,.28));border:1px solid rgba(127,127,127,.35);display:grid;place-items:center;font-size:28px;flex:none}
+      .iicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;border:1px solid rgba(127,127,127,.35);display:grid;place-items:center;font-size:28px;flex:none}.iicon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.isub{opacity:.65;margin-top:2px}.admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
       .isummary{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.ipill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.ipill.info{background:#1d2c3d;color:#9fd3f5}
       .igrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.icard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px}.wide{grid-column:1/-1}
@@ -442,7 +466,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:700px){.igrid{grid-template-columns:1fr}.ilinks{grid-template-columns:1fr}.iwrap{padding:14px}h1{font-size:24px}.admin{display:none}input,select{max-width:170px}.inum input{width:82px}.inum span{min-width:46px}.irow{gap:10px}.iseg{justify-content:flex-start}.irow.stack{flex-direction:column;align-items:stretch}}
     </style><main class="iwrap">
       <div class="itop"><button class="iback" id="iBack" aria-label="Torna a Habix">‹</button>
-      <div class="iicon">⚡</div><div><h1>Indici Energia</h1><div class="isub">Habix Home Suite · Energia</div></div>
+      <div class="iicon">${this._logo("indici_energia")}</div><div><h1>Indici Energia</h1><div class="isub">Habix Home Suite · Energia</div></div>
       <span class="admin">Solo amministratori</span></div>
       ${this._indiciError ? `<div class="ierr">⚠️ ${this._esc(this._indiciError)}</div>` : ""}${body}</main>`;
     const q = s => this.shadowRoot.querySelector(s);
@@ -540,7 +564,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
       .rwrap{max-width:980px;margin:auto;padding:20px 20px 28px}.rtop{display:flex;align-items:center;gap:14px}
       .rback{font-size:30px;line-height:1;background:transparent;border:0;color:inherit;cursor:pointer;padding:4px 8px}
-      .ricon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(245,179,1,.30),rgba(0,166,214,.28));border:1px solid rgba(127,127,127,.35);display:grid;place-items:center;font-size:28px;flex:none}
+      .ricon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;border:1px solid rgba(127,127,127,.35);display:grid;place-items:center;font-size:28px;flex:none}.ricon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.rsub{opacity:.65;margin-top:2px}.admin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:99px;padding:7px 12px;white-space:nowrap}
       .rsummary{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.rpill{background:#173d2a;color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}.rpill.info{background:#1d2c3d;color:#9fd3f5}
       .rgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.rcard{background:var(--card-background-color,#1b2229);border:1px solid rgba(127,127,127,.3);border-radius:20px;padding:18px;min-width:0}.wide{grid-column:1/-1}
@@ -559,7 +583,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:700px){.rgrid{grid-template-columns:1fr}.rlinks{grid-template-columns:1fr}.rwrap{padding:14px}h1{font-size:24px}.admin{display:none}.rrow{gap:10px}.rseg{justify-content:flex-start}.rrow.stack{flex-direction:column;align-items:stretch}}
     </style><main class="rwrap">
       <div class="rtop"><button class="rback" id="rBack" aria-label="Torna a Habix">‹</button>
-      <div class="ricon">⏰</div><div><h1>Reminder Hub</h1><div class="rsub">Habix Home Suite · Casa quotidiana</div></div>
+      <div class="ricon">${this._logo("reminder_hub")}</div><div><h1>Reminder Hub</h1><div class="rsub">Habix Home Suite · Casa quotidiana</div></div>
       <span class="admin">Solo amministratori</span></div>
       ${this._reminderError ? `<div class="rerr">⚠️ ${this._esc(this._reminderError)}</div>` : ""}${body}</main>`;
     const q = s => this.shadowRoot.querySelector(s);
@@ -739,7 +763,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
       .swrap{max-width:980px;margin:auto;padding:20px}.stop{display:flex;align-items:center;gap:14px}
       .sback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
-      .sicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(0,194,255,.25),rgba(124,77,255,.25));display:grid;place-items:center;font-size:28px}
+      .sicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;display:grid;place-items:center;font-size:28px;flex:none}.sicon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.ssub{opacity:.65}.sadmin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
       .ssummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .spill{background:rgba(67,160,71,.18);color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
@@ -775,7 +799,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:700px){.sgrid{grid-template-columns:1fr}.swrap{padding:14px}h1{font-size:24px}.sadmin{display:none}input,select{max-width:52%}}
     </style><main class="swrap">
       <div class="stop"><button class="sback" id="sBack" aria-label="Torna a Habix">‹</button>
-      <div class="sicon">${meta.icon}</div>
+      <div class="sicon">${this._logo(meta.domain) || meta.icon}</div>
       <div><h1>${esc(meta.name)}</h1><div class="ssub">${esc(meta.subtitle)}</div></div>
       <span class="sadmin">Solo amministratori</span></div>
       ${this._suiteError ? `<div class="serr">⚠️ ${esc(this._suiteError)}</div>` : ""}${body}</main>`;
@@ -921,7 +945,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       :host{display:block;font-family:system-ui,sans-serif;color:var(--primary-text-color,#e8eaed)}*{box-sizing:border-box}
       .swrap{max-width:980px;margin:auto;padding:20px}.stop{display:flex;align-items:center;gap:14px}
       .sback{border:0;background:transparent;color:inherit;font-size:30px;cursor:pointer;padding:4px 8px}
-      .sicon{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(0,194,255,.25),rgba(124,77,255,.25));display:grid;place-items:center;font-size:28px}
+      .sicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;display:grid;place-items:center;font-size:28px;flex:none}.sicon svg{width:42px;height:42px;display:block}
       h1{margin:0;font-size:28px}.ssub{opacity:.65}.sadmin{margin-left:auto;opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
       .ssummary{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
       .spill{background:rgba(67,160,71,.18);color:#8ee6ae;padding:8px 11px;border-radius:99px;font-size:14px}
@@ -935,7 +959,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:700px){.sgrid,.jcards{grid-template-columns:1fr}.swrap{padding:14px}h1{font-size:24px}.sadmin{display:none}}
     </style><main class="swrap">
       <div class="stop"><button class="sback" id="sBack" aria-label="Torna a Habix">‹</button>
-      <div class="sicon">🧩</div>
+      <div class="sicon">${this._logo("jarvis_cards")}</div>
       <div><h1>Jarvis Cards</h1><div class="ssub">Habix Home Suite · Plance</div></div>
       <span class="sadmin">Solo amministratori</span></div>
       <div class="ssummary"><span class="spill">✓ Installata e attiva${item?.version ? " · v" + this._esc(item.version) : ""}</span>
@@ -980,7 +1004,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       ...cats.map(c => ({ key: c.key, name: c.name, icon: c.icon, count: c.count }))];
     const card = (item) => `
       <article class="hcard">
-        <div class="hhead"><div class="hico">${item.icon}</div>
+        <div class="hhead"><div class="hico">${this._logo(item.domain) || item.icon}</div>
           <div><strong>${this._esc(item.name)}</strong>
           <span class="ver">${item.version ? "v" + this._esc(item.version) + " · " : ""}${this._esc(item.subtitle)}${item.entry_count > 1 ? " · " + item.entry_count + " configurazioni" : ""}</span></div></div>
         <p>${this._esc(item.detail || item.description)}</p>
@@ -1019,7 +1043,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       .topbar{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid rgba(127,127,127,.25)}
       .menu-fallback{width:44px;height:44px;padding:0;display:none;place-items:center;border:0;background:transparent;color:inherit;font-size:24px;cursor:pointer}
       .topbar.narrow .menu-fallback{display:grid}
-      .logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,#00c2ff,#7c4dff);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:#fff;flex:none}
+      .logo{width:42px;height:42px;border-radius:13px;background:#f4f6f8;display:flex;align-items:center;justify-content:center;flex:none}.logo svg{width:34px;height:34px;display:block}
       .topbar strong{font-size:19px;display:block}.topbar small{opacity:.65}
       .spacer{flex:1}.admin{opacity:.65;font-size:13px;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:6px 12px}
       .setupBtn{border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;border-radius:999px;padding:9px 16px;font-weight:700;cursor:pointer}
@@ -1041,7 +1065,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       .catHead span{margin-left:auto;opacity:.6;font-size:13px;font-weight:400}
       .hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
       .hcard{background:var(--card-background-color,#1c2128);border:1px solid rgba(127,127,127,.3);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
-      .hhead{display:flex;align-items:center;gap:11px}.hico{width:44px;height:44px;border-radius:13px;background:rgba(127,127,127,.18);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+      .hhead{display:flex;align-items:center;gap:11px}.hico{width:44px;height:44px;border-radius:13px;background:#f4f6f8;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}.hico svg{width:36px;height:36px;display:block}
       .hcard strong{font-size:16px;display:block}.ver{opacity:.6;font-size:12px}
       .hcard p{margin:0;opacity:.82;font-size:13.5px;line-height:1.45;flex:1}
       .hrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -1067,7 +1091,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     <div class="topbar ${this._isNarrow() ? "narrow" : ""}">
       <ha-menu-button></ha-menu-button>
       <button class="menu-fallback" id="menuBtn" aria-label="Apri barra laterale Home Assistant">☰</button>
-      <div class="logo">H</div>
+      <div class="logo">${this._logo("habix")}</div>
       <div><strong>Habix Home Suite</strong><small>Configurazione della casa</small></div>
       <div class="spacer"></div>
       <button class="setupBtn" id="toSetup">Setup guidato</button>
@@ -1252,6 +1276,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-1";
+const PANEL_TAG = "habix-home-suite-panel-0-3-2";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);
