@@ -1,4 +1,4 @@
-// Habix Home Suite v0.3.9 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.4.0 — configurazione raggruppata (solo amministratori).
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -452,27 +452,34 @@ class HabixHomeSuitePanel extends HTMLElement {
     const seg = (key, options) => `<span class="iseg">${options.map(([v, l]) =>
       `<button data-iseg="${key}" data-value="${v}" class="${String(c[key] ?? "") === String(v) ? "on" : ""}">${l}</button>`).join("")}</span>`;
     const tariffa = (titolo, icona, p) => `<div class="icard"><h2>${icona} ${titolo} — la tua tariffa</h2>
-      <p class="idesc">I dati li trovi in bolletta, nella parte «spesa per la materia ${p === "luce" ? "energia" : "gas"}».</p>
-      ${p === "luce" ? `<div class="irow stack"><span>Tipo di tariffa attuale<small>Serve per il costo di avvio degli elettrodomestici. «Automatico» lo deduce solo se è inequivocabile dai dati qui sotto.</small></span>${seg("tipo_tariffa_luce", [["fissa", "Fissa"], ["indicizzata", "Indicizzata"], ["", "Automatico"]])}</div>` : ""}
-      ${row("Prezzo fisso attuale", "Lascia vuoto se non hai una tariffa fissa o non vuoi il confronto.", num(`prezzo_${p}`, p === "luce" ? "€/kWh" : "€/Smc", p === "luce" ? "0,1500" : "0,4500"))}
-      ${row("Quota fissa attuale", "La parte che paghi ogni mese, consumi o no.", num(`quota_${p}`, "€/mese", "6,00"))}
-      ${row("Scadenza della tariffa fissa", "Vuoto = nessun promemoria di scadenza.", `<input type="date" data-idate="scadenza_tariffa_${p}" value="${this._esc(c[`scadenza_tariffa_${p}`] || "")}">`)}
-      <details open><summary>Confronto con un'offerta indicizzata</summary>
-      ${row("Spread dell'offerta", `Quanto l'offerta aggiunge al ${p === "luce" ? "PUN" : "PSV"}. Vuoto = confronto non disponibile.`, num(`spread_${p}`, p === "luce" ? "€/kWh" : "€/Smc", p === "luce" ? "0,0200" : "0,0500"))}
-      ${row("Quota fissa dell'offerta indicizzata", "Vuoto = uguale alla tua quota attuale.", num(`quota_indicizzata_${p}`, "€/mese", "6,00"))}</details>
+      <p class="idesc">Confronto bidirezionale: dichiara la tariffa attuale e l'alternativa dell'altro tipo da valutare. I dati li trovi in bolletta, nella parte «spesa per la materia ${p === "luce" ? "energia" : "gas"}».</p>
+      <div class="irow stack"><span>Tipo di tariffa attuale<small>«Automatico» lo deduce solo se è inequivocabile dai dati qui sotto.${p === "luce" ? " Serve anche per il costo di avvio." : ""}</small></span>${seg(`tipo_tariffa_${p}`, [["fissa", "Fissa"], ["indicizzata", "Indicizzata"], ["", "Automatico"]])}</div>
+      ${row("Prezzo fisso", "Attuale se la tua tariffa è fissa; offerta da valutare se sei indicizzato. Vuoto = confronto manuale non disponibile.", num(`prezzo_${p}`, p === "luce" ? "€/kWh" : "€/Smc", p === "luce" ? "0,1500" : "0,6500"))}
+      ${row("Quota fissa della tariffa fissa", "La parte che paghi ogni mese, consumi o no.", num(`quota_${p}`, "€/mese", "6,00"))}
+      ${row("Spread indicizzato", `Quanto si aggiunge al ${p === "luce" ? "PUN" : "PSV"}: attuale se sei indicizzato, alternativo se sei fisso.`, num(`spread_${p}`, p === "luce" ? "€/kWh" : "€/Smc", p === "luce" ? "0,0200" : "0,0500"))}
+      ${row("Quota fissa della tariffa indicizzata", "Vuoto = uguale alla quota della fissa.", num(`quota_indicizzata_${p}`, "€/mese", "6,00"))}
+      ${row("Scadenza tariffa attuale", "Vuoto = nessun promemoria di scadenza.", `<input type="date" data-idate="scadenza_tariffa_${p}" value="${this._esc(c[`scadenza_tariffa_${p}`] || "")}">`)}
+      ${row("Scadenza alternativa da valutare", "Facoltativa: fine validità dell'offerta alternativa.", `<input type="date" data-idate="scadenza_alternativa_${p}" value="${this._esc(c[`scadenza_alternativa_${p}`] || "")}">`)}
       <details open><summary>Quanto consumi</summary>
       ${row("Sensore del consumo mensile", `Se hai un sensore con i ${p === "luce" ? "kWh" : "Smc"} del mese, usiamo quello vero.`, sensor(`consumo_${p}_entity`))}
-      ${row("Oppure consumo tipico", "Usato se non c'è il sensore, o se il sensore non risponde. Vuoto = solo differenza di prezzo, senza stima in euro.", num(`consumo_${p}_${p === "luce" ? "kwh" : "smc"}`, p === "luce" ? "kWh/mese" : "Smc/mese", p === "luce" ? "250" : "80"))}</details></div>`;
+      ${row("Oppure consumo tipico mensile", "Usato se non c'è il sensore. Vuoto = solo differenza di prezzo, senza stima in euro.", num(`consumo_${p}_${p === "luce" ? "kwh" : "smc"}`, p === "luce" ? "kWh/mese" : "Smc/mese", p === "luce" ? "250" : "80"))}
+      ${row("Consumo annuo per le proposte", "Vuoto = consumo mensile × 12. Le proposte sono ordinate per costo totale annuo: consumo × prezzo + quota fissa × 12.", num(`consumo_annuo_${p}_${p === "luce" ? "kwh" : "smc"}`, p === "luce" ? "kWh/anno" : "Smc/anno", p === "luce" ? "3000" : "960"))}</details></div>`;
     const body = !d ? `<div class="icard">Caricamento configurazione…</div>` : `
       <div class="isummary"><span class="ipill">✓ Prezzi di mercato aggiornati</span><span class="ipill info">Nessun account necessario</span><span class="ipill info">Confronto con la tua bolletta: facoltativo</span></div>
       <section class="igrid">
       <div class="icard wide"><h2>A cosa serve</h2><p class="idesc">Seguiamo i prezzi all'ingrosso di luce e gas e li confrontiamo con la tariffa che paghi tu, così capisci se conviene valutare un cambio offerta. Tutti i dati della tua bolletta sono facoltativi: se lasci un campo vuoto, quel confronto semplicemente non viene mostrato.</p>
       <div class="ilinks">${[["💡", "Luce · PUN", "Il prezzo all'ingrosso dell'elettricità, mese per mese."], ["🔥", "Gas · PSV", "Il prezzo all'ingrosso del gas, mese per mese."], ["🧾", "La tua bolletta", "Prezzo, quota fissa e consumi: servono solo per il confronto."]].map(([e, t, s]) => `<div class="ilink"><span class="ie">${e}</span><b>${t}</b><span>${s}</span></div>`).join("")}</div></div>
       ${tariffa("Luce", "💡", "luce")}${tariffa("Gas", "🔥", "gas")}
-      <div class="icard"><h2>🔔 Avvisi e scadenze</h2><p class="idesc">Due soli avvisi, senza ripetizioni: quando l'indicizzato inizia a convenire rispetto alla tua tariffa fissa, e quando una tariffa fissa sta per scadere.</p>
+      <div class="icard"><h2>🔀 Proposte cambio offerta ARERA</h2><p class="idesc">Migliori alternative dagli Open Data del Portale Offerte, ordinate per <b>costo totale annuo</b> (consumo × prezzo + quota fissa × 12), non per prezzo unitario. Eventuali penali o costi di recesso dal contratto attuale <b>non sono considerati</b>.</p>
+      <div class="irow stack"><span>Proposte attive</span>${seg("proposte_arera_attive", [[true, "Sì"], [false, "No"]])}</div>
+      ${row("Comune della fornitura", "Serve per escludere offerte non attivabili da te. Vuoto = proposte non disponibili.", `<input data-itext="comune" value="${this._esc(c.comune || "")}" placeholder="es. Mozzecane">`)}
+      ${row("CAP", "Facoltativo, aiuta il filtro territoriale.", `<input data-itext="cap" inputmode="numeric" value="${this._esc(c.cap || "")}" placeholder="37060">`)}
+      <div class="irow stack"><span>Tipi di proposta</span>${seg("tipo_proposte", [["tutte", "Tutte"], ["fisse", "Solo fisse"], ["indicizzate", "Solo indicizzate"]])}</div>
+      ${row("Avvisa solo se risparmi almeno", "Risparmio annuo stimato a costo totale rispetto alla tua tariffa.", num("soglia_risparmio_proposte_eur", "€/anno", "30"))}</div>
+      <div class="icard"><h2>🔔 Avvisi e scadenze</h2><p class="idesc">Avvisi senza ripetizioni: quando l'alternativa o una proposta ARERA inizia a convenire a costo totale, e quando una tariffa sta per scadere.</p>
       ${row("Chi avvisare", "«Nessuno» = nessun avviso, i dati restano solo da consultare.", `<select data-inotify="1"><option value="">Nessuno</option>${(d.notify_options || []).map(n => `<option value="${this._esc(n.entity_id)}" ${c.notify_service === n.entity_id ? "selected" : ""}>${this._esc(n.name)}</option>`).join("")}</select>`)}
       ${row("Avvisa della scadenza con questo anticipo", "Vale per luce e gas. L'avviso parte una sola volta.", int("anticipo_scadenza_giorni", "giorni", 1, 365))}
-      <p class="ihint">Per l'avviso «conviene valutare il cambio» servono prezzo fisso e spread compilati, per la luce o per il gas.</p></div>
+      <p class="ihint">Per l'avviso servono tariffa attuale, alternativa e consumo compilati, oppure comune e consumo per le proposte ARERA.</p></div>
       <div class="icard"><h2>🧺 Costo di avvio elettrodomestico</h2><p class="idesc">Quanto costa far partire ora un elettrodomestico rispetto alle ore successive. Conta solo la materia prima; con tariffa fissa il risparmio è zero, perché il prezzo non cambia con l'ora.</p>
       ${row("Potenza media del ciclo", "Vuoto = costo di avvio non disponibile.", num("potenza_avvio_w", "W", "2000"))}
       ${row("Durata del ciclo", "Vuoto = costo di avvio non disponibile.", num("durata_avvio_minuti", "minuti", "120"))}
@@ -528,10 +535,15 @@ class HabixHomeSuitePanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-ientity]").forEach(i => i.onchange = () => {
       c[i.dataset.ientity] = i.value; this._indiciSaved = false;
     });
+    this.shadowRoot.querySelectorAll("[data-itext]").forEach(i => i.onchange = () => {
+      c[i.dataset.itext] = i.value.trim(); this._indiciSaved = false;
+    });
     if (q("[data-inotify]")) q("[data-inotify]").onchange = e => { c.notify_service = e.target.value; this._indiciSaved = false; };
     this.shadowRoot.querySelectorAll("[data-iseg]").forEach(b => b.onclick = () => {
       const k = b.dataset.iseg;
-      c[k] = k === "months" ? Number(b.dataset.value) : b.dataset.value;
+      c[k] = k === "months" ? Number(b.dataset.value)
+        : b.dataset.value === "true" ? true
+        : b.dataset.value === "false" ? false : b.dataset.value;
       this._indiciSaved = false; this._render();
     });
   }
@@ -1322,6 +1334,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-3-9";
+const PANEL_TAG = "habix-home-suite-panel-0-4-0";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);

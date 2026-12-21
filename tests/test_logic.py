@@ -311,3 +311,24 @@ def test_reminder_config_preserva_chiavi_nascoste():
     assert validate_reminder({"catch_up_hours": 13})[1]
     assert validate_reminder({"catch_up_hours": 12,
                               "recipient_visibility": {"x": "si"}})[1]
+
+def test_indici_config_v3_bidirezionale_proposte():
+    from jarvis_setup.indici_config import indici_view, validate_indici
+    view = indici_view({}, {})
+    assert view["tipo_tariffa_gas"] == ""
+    assert view["proposte_arera_attive"] is True
+    assert view["tipo_proposte"] == "tutte"
+    values = dict(view)
+    values.update({
+        "tipo_tariffa_luce": "fissa", "tipo_tariffa_gas": "indicizzata",
+        "comune": "Mozzecane", "cap": "37060",
+        "consumo_annuo_luce_kwh": 3240, "consumo_annuo_gas_smc": 960,
+        "proposte_arera_attive": True, "tipo_proposte": "fisse",
+        "soglia_risparmio_proposte_eur": 30,
+        "scadenza_alternativa_gas": "2027-01-31",
+    })
+    clean, error = validate_indici(values)
+    assert error is None
+    assert clean["tipo_tariffa_gas"] == "indicizzata"
+    assert clean["comune"] == "Mozzecane"
+    assert validate_indici({"cap": "123"})[1]

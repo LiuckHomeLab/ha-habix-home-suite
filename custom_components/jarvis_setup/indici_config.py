@@ -27,13 +27,18 @@ NUMBER_KEYS = {
     "quota_indicizzata_gas": (100, "Quota fissa indicizzata gas"),
     "consumo_gas_smc": (5000, "Consumo tipico gas"),
     "spread_gas": (1, "Spread gas"),
+    "consumo_annuo_luce_kwh": (100000, "Consumo annuo luce"),
+    "consumo_annuo_gas_smc": (50000, "Consumo annuo gas"),
+    "soglia_risparmio_proposte_eur": (10000, "Soglia risparmio proposte"),
 }
-DATE_KEYS = ("scadenza_tariffa_luce", "scadenza_tariffa_gas")
+DATE_KEYS = ("scadenza_tariffa_luce", "scadenza_tariffa_gas",
+             "scadenza_alternativa_luce", "scadenza_alternativa_gas")
 ENTITY_KEYS = ("consumo_luce_entity", "consumo_gas_entity")
 SHOWN_KEYS = (
     "months", *NUMBER_KEYS, *DATE_KEYS, *ENTITY_KEYS,
-    "tipo_tariffa_luce", "ore_confronto_avvio",
+    "tipo_tariffa_luce", "tipo_tariffa_gas", "ore_confronto_avvio",
     "anticipo_scadenza_giorni", "notify_service",
+    "comune", "cap", "proposte_arera_attive", "tipo_proposte",
 )
 
 _DEFAULTS: dict[str, Any] = {
@@ -44,7 +49,12 @@ _DEFAULTS: dict[str, Any] = {
     **{key: None for key in DATE_KEYS},
     **{key: None for key in ENTITY_KEYS},
     "tipo_tariffa_luce": None,
+    "tipo_tariffa_gas": None,
     "notify_service": None,
+    "comune": None,
+    "cap": None,
+    "proposte_arera_attive": True,
+    "tipo_proposte": "tutte",
 }
 
 _ENTITY_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z0-9_]+$")
@@ -73,8 +83,17 @@ def indici_view(options: dict, data: dict) -> dict[str, Any]:
     for key in ENTITY_KEYS:
         value = _effective(options, data, key)
         view[key] = value if isinstance(value, str) and value else ""
-    tipo = _effective(options, data, "tipo_tariffa_luce")
-    view["tipo_tariffa_luce"] = tipo if tipo in ("fissa", "indicizzata") else ""
+    for key in ("tipo_tariffa_luce", "tipo_tariffa_gas"):
+        tipo = _effective(options, data, key)
+        view[key] = tipo if tipo in ("fissa", "indicizzata") else ""
+    for key in ("comune", "cap"):
+        value = _effective(options, data, key)
+        view[key] = value if isinstance(value, str) and value else ""
+    view["proposte_arera_attive"] = bool(
+        _effective(options, data, "proposte_arera_attive"))
+    tipo_proposte = _effective(options, data, "tipo_proposte")
+    view["tipo_proposte"] = tipo_proposte if tipo_proposte in (
+        "tutte", "fisse", "indicizzate") else "tutte"
     for key, low, high in (("ore_confronto_avvio", 1, 48),
                            ("anticipo_scadenza_giorni", 1, 365)):
         try:
@@ -135,13 +154,31 @@ def validate_indici(values: dict[str, Any]) -> tuple[dict[str, Any], str | None]
             clean[key] = value
         else:
             return {}, "Sensore di consumo non valido."
-    tipo = values.get("tipo_tariffa_luce")
-    if tipo in ("", None):
-        clean["tipo_tariffa_luce"] = None
-    elif tipo in ("fissa", "indicizzata"):
-        clean["tipo_tariffa_luce"] = tipo
-    else:
-        return {}, "Tipo di tariffa luce non valido."
+    for key, label in (("tipo_tariffa_luce", "luce"),
+                       ("tipo_tariffa_gas", "gas")):
+        tipo = values.get(key)
+        if tipo in ("", None):
+            clean[key] = None
+        elif tipo in ("fissa", "indicizzata"):
+            clean[key] = tipo
+        else:
+            return {}, f"Tipo di tariffa {label} non valido."
+    for key, label in (("comune", "Comune"), ("cap", "CAP")):
+        value = values.get(key)
+        if value in ("", None):
+            clean[key] = None
+        elif isinstance(value, str) and len(value.strip()) <= 80:
+            clean[key] = value.strip()
+        else:
+            return {}, f"{label} non valido."
+    if clean.get("cap") and not re.fullmatch(r"\d{5}", clean["cap"]):
+        return {}, "CAP: servono 5 cifre."
+    clean["proposte_arera_attive"] = bool(
+        values.get("proposte_arera_attive", True))
+    tipo_proposte = values.get("tipo_proposte") or "tutte"
+    if tipo_proposte not in ("tutte", "fisse", "indicizzate"):
+        return {}, "Tipo di proposte non valido."
+    clean["tipo_proposte"] = tipo_proposte
     for key, low, high, label in (
             ("ore_confronto_avvio", 1, 48, "Ore di confronto avvio"),
             ("anticipo_scadenza_giorni", 1, 365, "Anticipo scadenza")):
