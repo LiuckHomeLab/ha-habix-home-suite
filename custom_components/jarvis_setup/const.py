@@ -5,7 +5,7 @@ esistente: config entry, Store e comandi websocket non cambiano.
 """
 
 DOMAIN = "jarvis_setup"
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 FRONTEND_VERSION = VERSION
 FRONTEND_URL = "/jarvis_setup"
 PANEL_URL = "/jarvis_setup/jarvis-setup-panel.js"  # nome file legacy: evita file orfani in aggiornamento
