@@ -5,73 +5,85 @@
 # Habix Home Suite
 
 Meno cose a cui pensare: la configurazione delle integrazioni Habix in
-un'unica pagina, raggruppata per categoria.
+un'unica pagina, raggruppata per categoria. Rileva quelle installate,
+dice in chiaro quali sono a posto e quali vanno configurate, e apre la
+pagina di configurazione di ciascuna.
 
-![Habix Home Suite](docs/habix-home-suite.png)
+<p align="center">
+  <img src="docs/pannello-habix.png" alt="Pannello Habix Home Suite con le integrazioni raggruppate per categoria" width="900">
+</p>
 
-## Come funziona
+> Screenshot del pannello reale con dati di esempio.
 
-Aggiungi l'integrazione **Habix Home Suite**, poi apri il pannello
-**Habix Home Suite** nella barra laterale (solo amministratori).
+## Funzioni
 
-La pagina rileva le integrazioni Habix installate e le mostra raggruppate:
+- **Rilevamento automatico** delle integrazioni Habix installate, con
+  versione e stato per esteso: **✓ Configurata**, **⚠ Da configurare**
+  oppure **Installata**. Quelle non installate sono elencate in fondo e
+  compaiono da sole quando le installi.
+- **Categorie**: Casa quotidiana (Smart Basket, Reminder Hub, Waste
+  Collection Calendar), Sicurezza (Fracarro Defender), Energia e clima
+  (Caleffi CODE, Indici Energia, Appliance Monitor), Acqua e giardino
+  (Water & Garden Control), Sistema (Home Doctor, Habix Cards).
+- **Una pagina di configurazione per integrazione**, con salvataggio
+  reale nelle opzioni dell'integrazione: spesa, promemoria, rifiuti
+  (pannolini ed ecocentro inclusi), allarme, riscaldamento, tariffe,
+  elettrodomestici, irrigazione e salute del sistema. Habix Cards è
+  informativa, senza opzioni generali. Se un'integrazione è installata
+  ma non attiva, il pulsante porta alla sua pagina in Impostazioni.
+- **Ricerca e filtri** (Tutte / Da configurare / A posto /
+  Aggiornamenti); su telefono le da-configurare sono in testa.
+- **Setup guidato** per una casa nuova: rilevamento, moduli,
+  persone/notifiche, piano esplicito, applicazione solo dopo conferma,
+  verifica finale. Non crea plance: non può sapere quante stanze ha una
+  casa. Su una casa già configurata l'applicazione è bloccata lato
+  server (forzatura solo esplicita).
+- **Export/import** JSON (`habix-home-suite/1`, accettato anche il
+  vecchio `jarvis-setup/1`) con rimozione automatica delle chiavi
+  sensibili e snapshot di rollback.
 
-- **Casa quotidiana** — Smart Basket, Reminder Hub, Waste Collection Calendar
-- **Sicurezza** — Fracarro Defender
-- **Energia e clima** — Caleffi CODE, Indici Energia, Appliance Monitor
-- **Acqua e giardino** — Water & Garden Control
-- **Sistema** — Home Doctor, Habix Cards
+## Installazione
 
-Ogni scheda mostra versione e stato scritto per esteso
-(**✓ Configurata**, **⚠ Da configurare**, **Installata**) e un pulsante:
+### Marketplace / HACS
 
-- **Apri** — pagina di configurazione Habix: ogni integrazione ha la sua
-  (Smart Basket, Reminder Hub, Raccolta rifiuti, Fracarro Defender,
-  Caleffi CODE, Indici Energia, Appliance Monitor, Water & Garden Control,
-  Home Doctor; Habix Cards è informativa, senza opzioni generali),
-  con salvataggio reale nelle opzioni dell'integrazione.
-- **Configura** — pagina dell'integrazione in Impostazioni, quando è
-  installata ma non ancora configurata o non attiva.
+Aggiungi questo repository come repository personalizzato
+(`https://github.com/LiuckHomeLab/ha-habix-home-suite`, categoria
+Integrazione), scarica **Habix Home Suite** e riavvia Home Assistant.
 
-Ricerca, filtri (Tutte / Da configurare / A posto / Aggiornamenti) e
-categorie laterali su desktop; su telefono le da-configurare sono in testa
-e le categorie in basso. Le integrazioni non installate sono elencate in
-fondo: quando ne installi una nuova, compare da sola.
+### Manuale
 
-## Setup guidato
+Copia `custom_components/jarvis_setup/` nella cartella
+`custom_components/` della tua configurazione e riavvia.
 
-Dal pulsante **Setup guidato** resta il percorso per una casa nuova:
-rilevamento, moduli, persone/notifiche, piano esplicito, applicazione solo
-dopo conferma, verifica finale. Il setup **non crea plance**: non può
-sapere quante stanze ha una casa. Su una casa già configurata
-l'applicazione è bloccata lato server (forzatura solo esplicita), per non
-duplicare automazioni o riscrivere i destinatari notifiche.
+> Scaricare l'integrazione non la installa: va poi aggiunta da
+> **Impostazioni → Dispositivi e servizi → Aggiungi integrazione →
+> Habix Home Suite**. Il pannello compare nella barra laterale, solo
+> per gli amministratori.
 
-## Principi
+## Configurazione
 
-- **Nessun default personale, nessuna credenziale**: codici allarme,
-  account e password si inseriscono solo nelle singole integrazioni.
-- **Piano prima, applicazione dopo conferma**, con snapshot di rollback.
-- **Export/import** JSON (`habix-home-suite/1`, accettato anche il vecchio
-  `jarvis-setup/1`), con rimozione automatica di chiavi sensibili.
-- Ciò che l'API non può fare viene dichiarato come passo manuale, mai
-  presentato come riuscito.
+Nessuna credenziale e nessun default personale: codici allarme, account
+e password si inseriscono solo nelle singole integrazioni, mai da qui.
+Dal pannello configuri le opzioni; ciò che l'API non può fare viene
+dichiarato come passo manuale, mai presentato come riuscito.
 
-## Migrazione da Jarvis Setup
+## Limiti noti
 
-Habix Home Suite è l'evoluzione di Jarvis Setup. Per compatibilità
-restano invariati dominio (`jarvis_setup`), config entry, dati salvati e
-comandi websocket: aggiornando non si perde nulla e la entry esistente
-viene rinominata automaticamente. Il pannello si apre da
+- Il pannello è **solo per amministratori**.
+- Configura le integrazioni Habix: non le installa e non sostituisce
+  la loro configurazione iniziale (account, codici, dispositivi).
+- Il setup guidato non crea plance e su una casa già configurata è
+  bloccato, per non duplicare automazioni o riscrivere i destinatari
+  delle notifiche.
+
+## Compatibilità
+
+Habix Home Suite è l'evoluzione di Jarvis Setup: dominio
+(`jarvis_setup`), config entry, dati salvati e comandi websocket restano
+invariati, quindi aggiornando non si perde nulla. Il pannello si apre da
 `/habix-home-suite`; il vecchio percorso `/jarvis-setup` continua a
-funzionare (nascosto dalla barra laterale). Il repository è stato
-rinominato in `ha-habix-home-suite`: stesso repository, aggiornamenti
-Marketplace e cronologia preservati.
+funzionare.
 
+## Licenza
 
-## Raccolta rifiuti
-
-La pagina Rifiuti configura anche pannolini ed ecocentro: orari
-automatici dal PDF Waste Collection Calendar oppure manuali, sezione
-collassabile nella modale raccolte, centro principale e avviso se gli
-orari cambiano.
+MIT — vedi [LICENSE](LICENSE).
