@@ -1,4 +1,9 @@
-// Habix Home Suite v0.4.1 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.4.2 — configurazione raggruppata (solo amministratori).
+// Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
+// comparire più volte nello stesso rendering (es. card «da configurare»
+// duplicata nella sezione nascosta su desktop) e id duplicati fanno
+// renderizzare il logo incompleto. Ogni istanza ha il suo id.
+let habixLogoSeq = 0;
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -62,7 +67,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       jarvis_cards: [["f", 9, "M45 18 H73 A9 9 0 0 1 82 27 V51 A9 9 0 0 1 73 60 H45 A9 9 0 0 1 36 51 V27 A9 9 0 0 1 45 18 Z"], ["b", 0, "M27 40 H55 A9 9 0 0 1 64 49 V73 A9 9 0 0 1 55 82 H27 A9 9 0 0 1 18 73 V49 A9 9 0 0 1 27 40 Z"], ["g", 9.5, "M27 40 H55 A9 9 0 0 1 64 49 V73 A9 9 0 0 1 55 82 H27 A9 9 0 0 1 18 73 V49 A9 9 0 0 1 27 40 Z"], ["a", 8, "M30 56 H52"], ["f", 8, "M30 68 H44"]],
     }[domain];
     if (!L) return "";
-    const gid = `habix-grad-${domain}`;
+    const gid = `habix-grad-${domain}-${++habixLogoSeq}`;
     const paths = L.map(([k, w, d]) => k === "b"
       ? `<path d="${d}" fill="#f4f6f8" stroke="none"/>`
       : `<path d="${d}" fill="none" stroke="${k === "a" ? "#f5b301" : `url(#${gid})`}" stroke-width="${w}"${k === "f" ? ' opacity=".55"' : ""} stroke-linecap="round" stroke-linejoin="round"/>`).join("");
@@ -1336,6 +1341,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-4-1";
+const PANEL_TAG = "habix-home-suite-panel-0-4-2";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);
