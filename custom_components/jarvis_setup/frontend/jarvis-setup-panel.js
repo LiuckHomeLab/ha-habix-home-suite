@@ -1,4 +1,4 @@
-// Habix Home Suite v0.4.2 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.4.3 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -59,6 +59,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       reminder_hub: [["g", 9.5, "M50 27 V19"], ["g", 9.5, "M31 74 V51 C31 34 39 27 50 27 C61 27 69 34 69 51 V74"], ["a", 9, "M23 74 H77"], ["f", 7.5, "M42 83 Q50 90 58 83"]],
       serit_rifiuti: [["g", 9.5, "M40 35 Q50 24 60 35"], ["a", 9, "M19 37 H81"], ["g", 9.5, "M28 47 L33 84 H67 L72 47"], ["f", 8, "M42 58 V72"], ["f", 8, "M58 58 V72"]],
       fracarro_defender: [["g", 9.5, "M50 14 L78 24 V48 C78 68 66 79 50 87 C34 79 22 68 22 48 V24 Z"], ["a", 8.5, "M42.5 43 a7.5 7.5 0 1 0 15 0 a7.5 7.5 0 1 0 -15 0"], ["a", 8.5, "M50 51 V66"]],
+      key_vault: [["g", 9.5, "M34 16 a18 18 0 1 0 0.1 0"], ["g", 9.5, "M47 47 L79 79"], ["a", 8.5, "M62 62 V77"], ["a", 8.5, "M74 74 V87"]],
       caleffi_code: [["a", 7.5, "M40 29 Q35 21 40 14"], ["a", 7.5, "M60 29 Q55 21 60 14"], ["g", 9.5, "M31 38 H69 A8 8 0 0 1 77 46 V66 A8 8 0 0 1 69 74 H31 A8 8 0 0 1 23 66 V46 A8 8 0 0 1 31 38 Z"], ["f", 7.5, "M38 47 V65"], ["f", 7.5, "M50 47 V65"], ["f", 7.5, "M62 47 V65"], ["g", 9, "M32 74 V84"], ["g", 9, "M68 74 V84"]],
       indici_energia: [["g", 9.5, "M20 64 L37 48 L51 56 L76 30"], ["a", 9, "M62 29 H77 V44"], ["f", 9, "M18 84 H82"]],
       appliance_monitor: [["g", 9.5, "M32 18 H68 A10 10 0 0 1 78 28 V72 A10 10 0 0 1 68 82 H32 A10 10 0 0 1 22 72 V28 A10 10 0 0 1 32 18 Z"], ["a", 8, "M61 27 H69"], ["f", 8.5, "M33 57 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0"], ["a", 7.5, "M39 57 Q44.5 51 50 57 T61 57"]],
@@ -1341,6 +1342,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-4-2";
+const PANEL_TAG = "habix-home-suite-panel-0-4-3";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);
