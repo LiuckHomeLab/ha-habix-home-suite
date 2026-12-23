@@ -1,4 +1,4 @@
-// Habix Home Suite v0.5.0 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.5.1 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -20,6 +20,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     this._filter = "tutte";
     this._query = "";
   }
+  connectedCallback() { this._render(); }
   set hass(hass) {
     this._hass = hass;
     this._syncMenu();
@@ -42,8 +43,13 @@ class HabixHomeSuitePanel extends HTMLElement {
     return this._hass.callWS({ type, ...extra });
   }
   async _load() {
+    this._render();
     try {
-      this._data = await this._ws("jarvis_setup/state");
+      this._data = await Promise.race([
+        this._ws("jarvis_setup/state"),
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error("Timeout caricamento pannello (15 s)")), 15000)),
+      ]);
       if (this._data.saved.modules.length) this._modules = new Set(this._data.saved.modules);
       Object.assign(this._answers, this._data.saved.answers || {});
     } catch (e) { this._error = String(e.message || e); }
@@ -1755,6 +1761,21 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-5-0";
-if (!customElements.get(PANEL_TAG))
-  customElements.define(PANEL_TAG, HabixHomeSuitePanel);
+// Mai schermata nera: un errore di rendering diventa messaggio visibile.
+const _suiteRender = HabixHomeSuitePanel.prototype._render;
+HabixHomeSuitePanel.prototype._render = function () {
+  try { _suiteRender.call(this); }
+  catch (e) {
+    this.shadowRoot.innerHTML = `<div style="font-family:system-ui,sans-serif;background:#101112;color:#F5F5F5;min-height:100%;padding:24px"><h2>Habix Home Suite</h2><p style="color:#F87171">⚠️ Errore caricamento pannello: ${String(e?.message || e).replace(/[<>&"]/g, "")}</p><p>Chiudi e riapri il pannello; se resta, segnala questo messaggio.</p></div>`;
+  }
+};
+const PANEL_TAG = "habix-home-suite-panel-0-5-1";
+// Alias versioni recenti: se Companion ha in sessione la registrazione
+// pannello precedente ma scarica questo JS, il vecchio tag deve comunque
+// istanziare il pannello nuovo (altrimenti elemento ignoto = nero).
+for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-0",
+    "habix-home-suite-panel-0-4-6", "habix-home-suite-panel-0-4-5",
+    "habix-home-suite-panel-0-4-4", "habix-home-suite-panel-0-4-3"]) {
+  if (!customElements.get(tag))
+    customElements.define(tag, class extends HabixHomeSuitePanel {});
+}
