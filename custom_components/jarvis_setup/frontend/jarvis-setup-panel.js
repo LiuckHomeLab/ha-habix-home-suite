@@ -1,4 +1,4 @@
-// Habix Home Suite v0.4.5 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.4.6 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -65,12 +65,15 @@ class HabixHomeSuitePanel extends HTMLElement {
       appliance_monitor: [["g", 9.5, "M32 18 H68 A10 10 0 0 1 78 28 V72 A10 10 0 0 1 68 82 H32 A10 10 0 0 1 22 72 V28 A10 10 0 0 1 32 18 Z"], ["a", 8, "M61 27 H69"], ["f", 8.5, "M33 57 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0"], ["a", 7.5, "M39 57 Q44.5 51 50 57 T61 57"]],
       giardino: [["g", 9.5, "M50 13 C63 31 75 44 75 59 C75 74 64 85 50 85 C36 85 25 74 25 59 C25 44 37 31 50 13 Z"], ["a", 8, "M50 75 V57"], ["a", 7.5, "M50 60 Q50 43 66 42 Q65 58 50 60"]],
       home_doctor: [["g", 9.5, "M50 85 C29 69 19 56 19 41 C19 27 29 20 39 22 C45 23 49 28 50 33 C51 28 55 23 61 22 C71 20 81 27 81 41 C81 56 71 69 50 85 Z"], ["a", 8, "M28 52 H40 L45 41 L52 63 L56 52 H72"]],
+      habix_shortcuts: [["g", 9.5, "M15 38 A38 38 0 0 1 72 22"], ["g", 9.5, "M43 32 a23 23 0 1 0 .1 0"], ["g", 9, "M48 60 L68 76 H84"], ["c", 0, "M33.5 55 a9.5 9.5 0 1 0 19 0 a9.5 9.5 0 1 0 -19 0"], ["c", 0, "M59.5 76 a8.5 8.5 0 1 0 17 0 a8.5 8.5 0 1 0 -17 0"], ["g", 7, "M86 69 a7 7 0 1 0 .1 0"]],
       jarvis_cards: [["f", 9, "M45 18 H73 A9 9 0 0 1 82 27 V51 A9 9 0 0 1 73 60 H45 A9 9 0 0 1 36 51 V27 A9 9 0 0 1 45 18 Z"], ["b", 0, "M27 40 H55 A9 9 0 0 1 64 49 V73 A9 9 0 0 1 55 82 H27 A9 9 0 0 1 18 73 V49 A9 9 0 0 1 27 40 Z"], ["g", 9.5, "M27 40 H55 A9 9 0 0 1 64 49 V73 A9 9 0 0 1 55 82 H27 A9 9 0 0 1 18 73 V49 A9 9 0 0 1 27 40 Z"], ["a", 8, "M30 56 H52"], ["f", 8, "M30 68 H44"]],
     }[domain];
     if (!L) return "";
     const gid = `habix-grad-${domain}-${++habixLogoSeq}`;
     const paths = L.map(([k, w, d]) => k === "b"
       ? `<path d="${d}" fill="#f4f6f8" stroke="none"/>`
+      : k === "c"
+      ? `<path d="${d}" fill="#f5b301" stroke="none"/>`
       : `<path d="${d}" fill="none" stroke="${k === "a" ? "#f5b301" : `url(#${gid})`}" stroke-width="${w}"${k === "f" ? ' opacity=".55"' : ""} stroke-linecap="round" stroke-linejoin="round"/>`).join("");
     return `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0091c9"/><stop offset="1" stop-color="#673ab7"/></linearGradient></defs>${paths}</svg>`;
   }

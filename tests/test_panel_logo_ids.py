@@ -26,3 +26,10 @@ def test_gradient_id_unique_per_logo_instance():
     assert gid.group(1) != "habix-grad-${domain}"
     assert "++habixLogoSeq" in gid.group(1)
     assert re.search(r"^let habixLogoSeq = 0;$", js, re.M)
+
+
+def test_habix_shortcuts_logo_in_catalog():
+    js = PANEL.read_text(encoding="utf-8")
+    assert "habix_shortcuts:" in js
+    assert "M15 38 A38 38 0 0 1 72 22" in js
+    assert 'k === "c"' in js
