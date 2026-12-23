@@ -252,6 +252,238 @@ async def _apply(hass: HomeAssistant, connection, modules, answers,
             "health": health_check(modules, await _detection(hass), answers)}
 
 
+# ----------------------------------------------------------------------
+# Backup configurazioni + centro aggiornamenti (fasi 1-2, 23/12/2026)
+# ----------------------------------------------------------------------
+
+# Store delle integrazioni Habix lette senza dipendenze rigide: se
+# l'integrazione non è configurata la sezione è dichiarata assente.
+_EXTERNAL_STORES = {
+    "shortcuts": ("habix_shortcuts", 1, "habix_shortcuts"),
+    "reminder": ("reminder_hub", 1, "reminder_hub.data"),
+    "smart_basket": ("smart_basket", 1, "smart_basket.data"),
+}
+
+
+async def _collect_sections(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """Sezioni backup dallo stato attuale (anche base per l'anteprima)."""
+    from .backup_updates import EXCLUDED_DOMAINS
+
+    sections: dict[str, dict[str, Any]] = {}
+    state = await _store(hass).async_load() or {}
+    sections["suite"] = {
+        "available": True,
+        "data": {"modules": state.get("modules") or [],
+                 "answers": state.get("answers") or {}},
+    }
+    entries = []
+    for meta in HABIX_INTEGRATIONS:
+        domain = meta["domain"]
+        if domain in EXCLUDED_DOMAINS or domain == "serit_rifiuti":
+            continue
+        for entry in hass.config_entries.async_entries(domain):
+            entries.append({"domain": domain, "name": meta["name"],
+                            "title": entry.title,
+                            "options": dict(entry.options)})
+    sections["entry_options"] = {
+        "available": bool(entries),
+        "data": {"entries": entries},
+        "note": "" if entries else "Nessuna integrazione Habix configurata.",
+    }
+    waste_entries = [{
+        "domain": "serit_rifiuti", "name": "Waste Collection Calendar",
+        "title": entry.title, "options": dict(entry.options),
+    } for entry in hass.config_entries.async_entries("serit_rifiuti")]
+    sections["waste"] = {
+        "available": bool(waste_entries),
+        "data": {"entries": waste_entries},
+        "note": "" if waste_entries else
+                "Waste Collection Calendar non configurata.",
+    }
+    for key, (domain, version, store_key) in _EXTERNAL_STORES.items():
+        configured = bool(hass.config_entries.async_entries(domain))
+        data: dict[str, Any] = {}
+        note = ""
+        if configured:
+            try:
+                raw = await Store(hass, version, store_key).async_load() or {}
+            except Exception:  # noqa: BLE001 - sezione dichiarata illeggibile
+                _LOGGER.exception("Store %s non leggibile per il backup", domain)
+                raw, note = {}, "Dati non leggibili: sezione esclusa."
+                configured = False
+            if key == "shortcuts":
+                data = {"shortcuts": raw.get("shortcuts") or {}}
+            elif key == "reminder":
+                data = {"reminders": raw.get("reminders") or {},
+                        "recipient_visibility":
+                            raw.get("recipient_visibility") or {},
+                        "recipient_users": raw.get("recipient_users") or {}}
+            elif key == "smart_basket":
+                # Carte fedeltà mai esportate (numeri carta); storico
+                # acquisti escluso: non è configurazione.
+                data = {"associations": raw.get("associations") or {},
+                        "barcodes": raw.get("barcodes") or {}}
+        sections[key] = {
+            "available": configured, "data": data,
+            "note": note or ("" if configured else
+                             "Integrazione non configurata su questa casa."),
+        }
+    return sections
+
+
+def _match_entry(hass: HomeAssistant, item: dict[str, Any]):
+    entries = hass.config_entries.async_entries(item.get("domain") or "")
+    for entry in entries:
+        if entry.title == item.get("title"):
+            return entry
+    return entries[0] if len(entries) == 1 else None
+
+
+async def _restore_sections(hass: HomeAssistant, connection,
+                            payload: dict[str, Any],
+                            selected: list[str]) -> dict[str, Any]:
+    """Ripristino selettivo: unione, mai eliminazione, esiti per sezione."""
+    from .backup_updates import (
+        SECTION_META, merge_by_id, merge_entry_options, validate_backup)
+
+    backup = validate_backup(payload)
+    results: list[dict[str, Any]] = []
+    for key in selected:
+        section = backup["sections"].get(key)
+        if section is None or key not in SECTION_META:
+            results.append({"key": key, "ok": False,
+                            "detail": "Sezione non presente nel backup."})
+            continue
+        data = section["data"]
+        try:
+            if key == "suite":
+                store = _store(hass)
+                state = await store.async_load() or {}
+                state["modules"] = [m for m in data.get("modules") or []
+                                    if m in MODULES]
+                state["answers"] = sanitize(data.get("answers") or {})
+                await store.async_save(state)
+                detail = "Moduli e risposte del setup ripristinati."
+            elif key in ("entry_options", "waste"):
+                done, skipped = [], []
+                for item in data.get("entries") or []:
+                    entry = _match_entry(hass, item)
+                    if entry is None:
+                        skipped.append(item.get("name") or item.get("domain"))
+                        continue
+                    hass.config_entries.async_update_entry(
+                        entry, options=merge_entry_options(
+                            dict(entry.options), item.get("options") or {}))
+                    done.append(item.get("name") or item.get("domain"))
+                detail = ("Opzioni aggiornate: " + (", ".join(done) or "nessuna")
+                          + (". Saltate (nessuna configurazione "
+                             "corrispondente): " + ", ".join(skipped)
+                             if skipped else "")
+                          + ". Chiavi nascoste e segreti esistenti preservati.")
+            elif key in ("shortcuts", "reminder"):
+                domain, version, store_key = _EXTERNAL_STORES[key]
+                if not hass.config_entries.async_entries(domain):
+                    raise ValueError("Integrazione non configurata su "
+                                     "questa casa.")
+                store = Store(hass, version, store_key)
+                raw = await store.async_load() or {}
+                if key == "shortcuts":
+                    merged, new, updated = merge_by_id(
+                        raw.get("shortcuts") or {}, data.get("shortcuts") or {})
+                    await store.async_save(
+                        {"shortcuts": merged, "runs": raw.get("runs") or []})
+                else:
+                    merged, new, updated = merge_by_id(
+                        raw.get("reminders") or {}, data.get("reminders") or {})
+                    await store.async_save({
+                        **raw, "reminders": merged,
+                        "recipient_visibility":
+                            data.get("recipient_visibility")
+                            or raw.get("recipient_visibility") or {},
+                        "recipient_users":
+                            data.get("recipient_users")
+                            or raw.get("recipient_users") or {},
+                    })
+                # Ricarica l'integrazione perché rilegga lo Store:
+                # nessun riavvio di Home Assistant.
+                for entry in hass.config_entries.async_entries(domain):
+                    await hass.config_entries.async_reload(entry.entry_id)
+                detail = (f"{new} nuovi, {updated} aggiornati; quelli "
+                          "presenti solo qui restano intatti.")
+            elif key == "smart_basket":
+                if not hass.config_entries.async_entries("smart_basket"):
+                    raise ValueError("Smart Basket non configurata su "
+                                     "questa casa.")
+                ok = failed = 0
+                for record in (data.get("associations") or {}).values():
+                    if not isinstance(record, dict):
+                        failed += 1
+                        continue
+                    res = await _ws_call(
+                        hass, connection,
+                        "smart_basket/shopping_associations/set", dict(record))
+                    if res and "error" not in res:
+                        ok += 1
+                    else:
+                        failed += 1
+                for code, record in (data.get("barcodes") or {}).items():
+                    name = (record or {}).get("name") \
+                        if isinstance(record, dict) else None
+                    res = await _ws_call(
+                        hass, connection, "smart_basket/shopping_barcode/set",
+                        {"code": code, "name": name})
+                    if res and "error" not in res:
+                        ok += 1
+                    else:
+                        failed += 1
+                detail = (f"{ok} voci ripristinate"
+                          + (f", {failed} non accettate da Smart Basket"
+                             if failed else "")
+                          + ". Carte fedeltà da reinserire a mano.")
+            else:  # pragma: no cover
+                detail = "Sezione non ripristinabile automaticamente."
+            results.append({"key": key, "ok": True, "detail": detail})
+        except Exception as err:  # noqa: BLE001 - esito dichiarato, si continua
+            _LOGGER.exception("Ripristino sezione %s fallito", key)
+            results.append({"key": key, "ok": False,
+                            "detail": f"Non ripristinata: {err}"})
+    return {"results": results}
+
+
+async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
+    from .backup_updates import aggregate_updates
+
+    platform: dict[str, tuple[str | None, str | None]] = {}
+    try:
+        from homeassistant.helpers import entity_registry as er
+        registry = er.async_get(hass)
+        for entity_id, entry in registry.entities.items():
+            if entity_id.startswith("update."):
+                platform[entity_id] = (entry.platform, entry.device_id)
+    except Exception:  # noqa: BLE001 - classificazione ridotta, dichiarata
+        _LOGGER.debug("Registro entità non leggibile", exc_info=True)
+    states = []
+    for state in hass.states.async_all("update"):
+        plat, device_id = platform.get(state.entity_id, (None, None))
+        states.append({"entity_id": state.entity_id, "state": state.state,
+                       "platform": plat, "device_id": device_id,
+                       "attributes": dict(state.attributes)})
+    detection = (await _detection(hass))["integrations"]
+    app_info = None
+    res = await _ws_call(hass, connection, "habix_confirm/status", {})
+    if res and "error" not in res:
+        result = res.get("result") or {}
+        app_info = {
+            "available_version": result.get("app_version"),
+            "apk_url": result.get("apk_url"),
+            "devices": [{"name": d.get("device_name") or d.get("name"),
+                         "app_version": d.get("app_version")}
+                        for d in result.get("devices") or []],
+        }
+    return aggregate_updates(states, HABIX_INTEGRATIONS, detection,
+                             app_info, HA_VERSION)
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     @websocket_api.require_admin
@@ -922,10 +1154,151 @@ def async_register_websocket(hass: HomeAssistant) -> None:
                         "removed": True})
 
 
+
+    # --- Backup configurazioni + centro aggiornamenti ---
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({vol.Required("type"): "jarvis_setup/backup/get"})
+    @websocket_api.async_response
+    async def ws_backup_get(hass, connection, msg):
+        from .backup_updates import ENCRYPTED_FORMAT, SECTION_META, _count
+        sections = await _collect_sections(hass)
+        connection.send_result(msg["id"], {
+            "sections": [{
+                "key": key, "label": meta["label"],
+                "description": meta["description"],
+                "available": sections[key]["available"],
+                "count": _count(sections[key]["data"]),
+                "note": sections[key].get("note") or "",
+            } for key, meta in SECTION_META.items()],
+            "excluded": ["Key Vault (mai incluso)",
+                         "credenziali, token e codici",
+                         "carte fedeltà Smart Basket"],
+            "encrypted_format": ENCRYPTED_FORMAT,
+        })
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/backup/export",
+        vol.Optional("sections"): [str],
+    })
+    @websocket_api.async_response
+    async def ws_backup_export(hass, connection, msg):
+        from datetime import datetime, timezone
+        from .backup_updates import build_backup
+        backup = build_backup(
+            await _collect_sections(hass),
+            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            ha_version=HA_VERSION)
+        wanted = msg.get("sections")
+        if wanted:
+            backup["sections"] = {k: v for k, v in backup["sections"].items()
+                                  if k in wanted}
+        connection.send_result(msg["id"], backup)
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/backup/preview",
+        vol.Required("payload"): dict,
+    })
+    @websocket_api.async_response
+    async def ws_backup_preview(hass, connection, msg):
+        from .backup_updates import preview_backup
+        try:
+            connection.send_result(msg["id"], preview_backup(
+                msg["payload"], await _collect_sections(hass)))
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid", str(err))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/backup/restore",
+        vol.Required("payload"): dict,
+        vol.Required("sections"): [str],
+        vol.Required("confirm"): bool,
+    })
+    @websocket_api.async_response
+    async def ws_backup_restore(hass, connection, msg):
+        if not msg["confirm"] or not msg["sections"]:
+            connection.send_error(
+                msg["id"], "not_confirmed",
+                "Ripristino non confermato o nessuna sezione scelta.")
+            return
+        try:
+            connection.send_result(msg["id"], await _restore_sections(
+                hass, connection, msg["payload"], msg["sections"]))
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid", str(err))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({vol.Required("type"): "jarvis_setup/updates/get"})
+    @websocket_api.async_response
+    async def ws_updates_get(hass, connection, msg):
+        connection.send_result(msg["id"],
+                               await _updates_payload(hass, connection))
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/updates/install",
+        vol.Required("entity_ids"): [str],
+        vol.Required("confirm"): bool,
+    })
+    @websocket_api.async_response
+    async def ws_updates_install(hass, connection, msg):
+        # Mai automatico: solo admin, solo conferma esplicita, solo
+        # entità update con aggiornamento davvero in attesa. Nessun
+        # riavvio qui: è un pulsante separato.
+        if not msg["confirm"] or not msg["entity_ids"]:
+            connection.send_error(
+                msg["id"], "not_confirmed",
+                "Installazione non confermata o nessuna voce scelta.")
+            return
+        results = []
+        for entity_id in msg["entity_ids"]:
+            state = hass.states.get(entity_id)
+            if state is None or not entity_id.startswith("update.") \
+                    or state.state != "on":
+                results.append({"entity_id": entity_id, "ok": False,
+                                "detail": "Nessun aggiornamento in attesa "
+                                          "per questa voce: saltata."})
+                continue
+            try:
+                await asyncio.wait_for(hass.services.async_call(
+                    "update", "install", {"entity_id": entity_id},
+                    blocking=True), timeout=600)
+                results.append({"entity_id": entity_id, "ok": True,
+                                "detail": "Installazione completata o "
+                                          "avviata dall'integrazione."})
+            except Exception as err:  # noqa: BLE001 - esito per voce
+                _LOGGER.exception("Installazione %s fallita", entity_id)
+                results.append({"entity_id": entity_id, "ok": False,
+                                "detail": f"Non installata: {err}"})
+        connection.send_result(msg["id"], {
+            "results": results,
+            "updates": await _updates_payload(hass, connection),
+        })
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/updates/restart",
+        vol.Required("confirm"): bool,
+    })
+    @websocket_api.async_response
+    async def ws_updates_restart(hass, connection, msg):
+        if not msg["confirm"]:
+            connection.send_error(msg["id"], "not_confirmed",
+                                  "Riavvio non confermato.")
+            return
+        await hass.services.async_call("homeassistant", "restart",
+                                       blocking=False)
+        connection.send_result(msg["id"], {"restarting": True})
+
     for handler in (ws_state, ws_plan, ws_apply, ws_export, ws_import, ws_rollback,
                     ws_waste_get, ws_waste_save,
                     ws_home_doctor_get, ws_home_doctor_save,
                     ws_indici_get, ws_indici_save,
                     ws_reminder_get, ws_reminder_save,
-                    ws_appliance_remove, *_suite_ws):
+                    ws_appliance_remove, ws_backup_get, ws_backup_export,
+                    ws_backup_preview, ws_backup_restore,
+                    ws_updates_get, ws_updates_install,
+                    ws_updates_restart, *_suite_ws):
         websocket_api.async_register_command(hass, handler)

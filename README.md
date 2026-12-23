@@ -21,8 +21,9 @@ pagina di configurazione di ciascuna.
   versione e stato per esteso: **✓ Configurata**, **⚠ Da configurare**
   oppure **Installata**. Quelle non installate sono elencate in fondo e
   compaiono da sole quando le installi.
-- **Categorie**: Casa quotidiana (Smart Basket, Reminder Hub, Waste
-  Collection Calendar), Sicurezza (Fracarro Defender), Energia e clima
+- **Categorie**: Casa quotidiana (Smart Basket, Reminder Hub, Habix
+  Shortcuts, Waste Collection Calendar), Sicurezza (Fracarro Defender,
+  Key Vault, Habix Confirm), Energia e clima
   (Caleffi CODE, Indici Energia, Appliance Monitor), Acqua e giardino
   (Water & Garden Control), Sistema (Home Doctor, Habix Cards).
 - **Una pagina di configurazione per integrazione**, con salvataggio
@@ -41,6 +42,18 @@ pagina di configurazione di ciascuna.
 - **Export/import** JSON (`habix-home-suite/1`, accettato anche il
   vecchio `jarvis-setup/1`) con rimozione automatica delle chiavi
   sensibili e snapshot di rollback.
+- **Backup configurazioni** (`habix-backup/1`): file versionato per
+  sezioni (Suite, opzioni integrazioni Habix, Shortcut, Reminder Hub,
+  Waste, Smart Basket), cifratura facoltativa con password nel browser
+  (AES-GCM/PBKDF2, la password non arriva a Home Assistant), import con
+  anteprima, conflitti dichiarati e ripristino selettivo. Key Vault,
+  credenziali, codici e carte fedeltà non sono mai nel file.
+- **Centro aggiornamenti**: Home Assistant/sistema, integrazioni Habix
+  (incluse Confirm e Shortcuts), altre integrazioni, dispositivi e app
+  Habix Home in un'unica lista, con novità della release e
+  compatibilità dichiarata (nota o ignota). Installazione in blocco
+  solo su conferma esplicita dell'amministratore, mai automatica;
+  riavvio solo col pulsante separato.
 
 ## Installazione
 

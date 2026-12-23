@@ -1,4 +1,4 @@
-// Habix Home Suite v0.4.6 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.5.0 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -1052,6 +1052,406 @@ class HabixHomeSuitePanel extends HTMLElement {
       this._view = "habix"; this._render();
     };
   }
+  // --- Backup configurazioni + centro aggiornamenti (0.5.0) ---
+  _b64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  _unb64(text) {
+    const s = atob(text);
+    return Uint8Array.from(s, c => c.charCodeAt(0));
+  }
+  async _backupKey(password, salt, iterations) {
+    const material = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations, hash: "SHA-256" }, material,
+      { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async _encryptBackup(backup, password) {
+    // Cifratura solo nel browser: la password non arriva a Home Assistant.
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await this._backupKey(password, salt, 310000);
+    const data = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv }, key,
+      new TextEncoder().encode(JSON.stringify(backup)));
+    return { schema: "habix-backup-encrypted/1", kdf: "PBKDF2-SHA256",
+      iterations: 310000, cipher: "AES-GCM-256",
+      salt: this._b64(salt), iv: this._b64(iv),
+      data: this._b64(new Uint8Array(data)) };
+  }
+  async _decryptBackup(file, password) {
+    const key = await this._backupKey(
+      password, this._unb64(file.salt), file.iterations || 310000);
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: this._unb64(file.iv) }, key, this._unb64(file.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  async _openBackup() {
+    this._view = "backup";
+    this._bk = this._bk || { selected: null, password: "", importPassword: "",
+      preview: null, payload: null, pendingEncrypted: null, fileName: "",
+      confirm: false, error: "", busy: false, result: null, info: null };
+    this._render();
+    if (!this._bk.info) {
+      try {
+        this._bk.info = await this._ws("jarvis_setup/backup/get");
+        if (!this._bk.selected)
+          this._bk.selected = new Set(this._bk.info.sections
+            .filter(s => s.available).map(s => s.key));
+      } catch (e) { this._bk.error = String(e.message || e); }
+      this._render();
+    }
+  }
+  async _downloadBackup() {
+    const bk = this._bk;
+    bk.busy = true; bk.error = ""; bk.result = null; this._render();
+    try {
+      const backup = await this._ws("jarvis_setup/backup/export",
+        { sections: [...bk.selected] });
+      const payload = bk.password
+        ? await this._encryptBackup(backup, bk.password) : backup;
+      const stamp = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(payload, null, 2)],
+        { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `habix-backup-${stamp}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      bk.result = bk.password
+        ? "✓ Backup cifrato scaricato. Conserva la password: senza, il file non si apre."
+        : "✓ Backup scaricato (non cifrato: non contiene credenziali, ma tienilo al sicuro).";
+      bk.password = "";
+    } catch (e) { bk.error = String(e.message || e); }
+    bk.busy = false; this._render();
+  }
+  async _previewBackup(payload) {
+    const bk = this._bk;
+    bk.payload = payload;
+    bk.preview = await this._ws("jarvis_setup/backup/preview", { payload });
+    bk.restoreSelected = new Set(bk.preview.sections
+      .filter(s => s.selected).map(s => s.key));
+    bk.confirm = false;
+  }
+  async _importBackupFile(file) {
+    const bk = this._bk;
+    bk.busy = true; bk.error = ""; bk.result = null; bk.preview = null;
+    bk.fileName = file.name; this._render();
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.schema === "habix-backup-encrypted/1") {
+        bk.pendingEncrypted = parsed;
+        bk.result = "🔒 Backup cifrato: inserisci la password per vederne l'anteprima.";
+      } else {
+        bk.pendingEncrypted = null;
+        await this._previewBackup(parsed);
+      }
+    } catch (e) { bk.error = String(e.message || e); }
+    bk.busy = false; this._render();
+  }
+  async _unlockBackup() {
+    const bk = this._bk;
+    bk.busy = true; bk.error = ""; this._render();
+    try {
+      const payload = await this._decryptBackup(
+        bk.pendingEncrypted, bk.importPassword);
+      bk.pendingEncrypted = null; bk.importPassword = "";
+      await this._previewBackup(payload);
+      bk.result = null;
+    } catch (e) {
+      bk.error = "Password sbagliata o file danneggiato: il backup non si apre. Riprova.";
+    }
+    bk.busy = false; this._render();
+  }
+  async _restoreBackup() {
+    const bk = this._bk;
+    bk.busy = true; bk.error = ""; this._render();
+    try {
+      const res = await this._ws("jarvis_setup/backup/restore", {
+        payload: bk.payload, sections: [...bk.restoreSelected],
+        confirm: true });
+      bk.restoreResults = res.results;
+      bk.preview = null; bk.payload = null; bk.confirm = false;
+      bk.info = null;
+      bk.result = "Ripristino terminato: controlla l'esito di ogni sezione qui sotto.";
+      this._bk.info = await this._ws("jarvis_setup/backup/get").catch(() => null);
+    } catch (e) { bk.error = String(e.message || e); }
+    bk.busy = false; this._render();
+  }
+  _sectionHead(title, subtitle) {
+    return `<div class="btop">
+      <ha-menu-button></ha-menu-button>
+      <button class="menu-fallback" id="menuBtn" aria-label="Apri barra laterale Home Assistant">☰</button>
+      <div class="bicon">${this._logo("habix")}</div>
+      <div><h1>${title}</h1><div class="bsub">${subtitle}</div></div>
+      <button class="bback" id="bBack">← Integrazioni</button></div>`;
+  }
+  _bindSectionHead() {
+    this._syncMenu();
+    const q = s => this.shadowRoot.querySelector(s);
+    if (q("#menuBtn")) q("#menuBtn").onclick = () => this.dispatchEvent(
+      new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    if (q("#bBack")) q("#bBack").onclick = () => {
+      this._view = "habix"; this._render();
+    };
+  }
+  _backupStyle() {
+    return `<style>
+      :host{display:block;font-family:system-ui,sans-serif;background:#101112;color:#F5F5F5;min-height:100%}*{box-sizing:border-box}input:focus,select:focus,textarea:focus{outline:none;border-color:#4A7D8F}
+      .bwrap{max-width:980px;margin:auto;padding:20px}
+      .btop{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+      .menu-fallback{width:44px;height:44px;padding:0;display:none;place-items:center;border:0;background:transparent;color:inherit;font-size:24px;cursor:pointer}
+      .bicon{width:52px;height:52px;border-radius:16px;background:#f4f6f8;display:grid;place-items:center;flex:none}.bicon svg{width:42px;height:42px;display:block}
+      h1{margin:0;font-size:28px}.bsub{opacity:.65}
+      .bback{margin-left:auto;border:1px solid rgba(255,255,255,.09);background:transparent;color:inherit;border-radius:999px;padding:9px 16px;font-weight:700;cursor:pointer}
+      .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+      .bcard{background:#1B1C1E;border:1px solid rgba(255,255,255,.09);border-radius:18px;padding:18px;min-width:0}
+      .bwide{grid-column:1/-1}.bcard h2{margin:0 0 6px;font-size:19px}
+      .bdesc{opacity:.72;line-height:1.45}
+      .brow{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(255,255,255,.09)}
+      .brow input[type=checkbox]{width:22px;height:22px;accent-color:#2F5F73;flex:none;margin-top:2px}
+      .brow b{display:block}.brow small{opacity:.68;line-height:1.4;display:block;margin-top:2px}
+      .bcount{margin-left:auto;opacity:.65;font-size:13px;white-space:nowrap}
+      .btext{width:100%;background:#141516;color:inherit;border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:12px;font-size:16px;margin:6px 0}
+      .bprimary{background:linear-gradient(120deg,#1F4E5F,#2F4F74 55%,#4B3F6E);color:#fff;border:0;width:100%;padding:15px;border-radius:14px;font-size:16px;font-weight:800;cursor:pointer;margin-top:12px}
+      .bprimary:disabled{opacity:.45;cursor:not-allowed}
+      .bghost{background:#232527;color:#F5F5F5;border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:12px 18px;font-weight:700;cursor:pointer}
+      .berr{background:rgba(248,113,113,.14);color:#F87171;border-radius:14px;padding:13px;margin:14px 0;line-height:1.45}
+      .bok{background:rgba(52,211,153,.14);color:#34D399;border-radius:14px;padding:13px;margin:14px 0;line-height:1.45}
+      .bwarn{background:rgba(251,191,36,.14);color:#FBBF24;border-radius:14px;padding:13px;margin:14px 0;line-height:1.45}
+      .bchip{border:1px solid;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+      .bchip.ok{color:#34D399}.bchip.attenzione{color:#FBBF24}.bchip.ignota{color:#7D838A}
+      .bver{opacity:.75;font-size:14px}.bver b{opacity:1}
+      details{margin-top:8px}summary{cursor:pointer;font-weight:700;padding:6px 0}
+      .bsummary{white-space:pre-wrap;opacity:.8;font-size:14px;line-height:1.5;max-height:220px;overflow:auto}
+      a{color:#6FA8BB}
+      @media(max-width:700px){.bgrid{grid-template-columns:1fr}.bwrap{padding:14px}h1{font-size:24px}.bback{margin-left:0}}
+    </style>`;
+  }
+  _renderBackup() {
+    const bk = this._bk || {};
+    const info = bk.info;
+    const sections = !info ? `<div class="bcard bwide">Lettura delle sezioni in corso…</div>`
+      : info.sections.map(s => `
+        <label class="brow"><input type="checkbox" data-bk-section="${s.key}"
+          ${bk.selected?.has(s.key) ? "checked" : ""} ${s.available ? "" : "disabled"}>
+          <span><b>${this._esc(s.label)}</b><small>${this._esc(s.description)}</small>
+          ${s.note ? `<small>⚠️ ${this._esc(s.note)}</small>` : ""}</span>
+          <span class="bcount">${s.available ? s.count + " voci" : "assente"}</span></label>`).join("");
+    const preview = bk.preview ? `
+      <div class="bcard bwide"><h2>Anteprima ripristino</h2>
+      <p class="bdesc">Backup del ${this._esc(bk.preview.created_at || "?")} ·
+        Suite v${this._esc(bk.preview.suite_version || "?")} ·
+        Home Assistant ${this._esc(bk.preview.ha_version || "?")}.
+        Scegli le sezioni: nulla viene eliminato, le voci già presenti
+        vengono aggiornate e i segreti attuali restano intatti.</p>
+      ${bk.preview.unknown_sections?.length ? `<div class="bwarn">⚠️ Sezioni sconosciute ignorate: ${bk.preview.unknown_sections.map(x => this._esc(x)).join(", ")}</div>` : ""}
+      ${bk.preview.sections.map(s => `
+        <label class="brow"><input type="checkbox" data-bk-restore="${s.key}"
+          ${bk.restoreSelected?.has(s.key) ? "checked" : ""} ${s.restorable ? "" : "disabled"}>
+          <span><b>${this._esc(s.label)}</b>
+          <small>Nel backup: ${s.in_backup} voci · qui ora: ${s.current} voci${s.restorable ? "" : " · non ripristinabile automaticamente"}</small>
+          ${s.conflicts.map(c => `<small>• ${this._esc(c)}</small>`).join("")}</span></label>`).join("")}
+      <label class="brow"><input type="checkbox" id="bkConfirm" ${bk.confirm ? "checked" : ""}>
+        <span><b>Confermo il ripristino delle sezioni scelte</b>
+        <small>Le integrazioni interessate possono ricaricarsi; Home Assistant non viene riavviato.</small></span></label>
+      <button class="bprimary" id="bkRestore" ${bk.busy || !bk.confirm || !bk.restoreSelected?.size ? "disabled" : ""}>
+        ${bk.busy ? "Ripristino…" : "Ripristina le sezioni scelte"}</button></div>` : "";
+    const results = bk.restoreResults?.length ? `
+      <div class="bcard bwide"><h2>Esito ripristino</h2>
+      ${bk.restoreResults.map(r => `<div class="brow"><span>${r.ok ? "✅" : "⚠️"}</span>
+        <span><b>${this._esc(r.key)}</b><small>${this._esc(r.detail)}</small></span></div>`).join("")}</div>` : "";
+    this.shadowRoot.innerHTML = `${this._backupStyle()}<main class="bwrap">
+      ${this._sectionHead("Backup configurazioni", "Habix Home Suite · Solo amministratori")}
+      ${bk.error ? `<div class="berr">⚠️ ${this._esc(bk.error)}</div>` : ""}
+      ${bk.result ? `<div class="bok">${this._esc(bk.result)}</div>` : ""}
+      <section class="bgrid">
+      <div class="bcard"><h2>💾 Scarica un backup</h2>
+        <p class="bdesc">Un file con le configurazioni Habix scelte qui sotto.
+        Mai inclusi: ${(info?.excluded || []).map(x => this._esc(x)).join(", ")}.</p>
+        ${sections}
+        <label><b>Password (facoltativa)</b>
+        <small class="bdesc" style="display:block">Se la imposti, il file viene cifrato
+        nel browser (AES-GCM): senza password non si apre, e la password non
+        arriva a Home Assistant.</small></label>
+        <input class="btext" id="bkPassword" type="password" autocomplete="new-password"
+          placeholder="Nessuna password = file leggibile" value="${this._esc(bk.password || "")}">
+        <button class="bprimary" id="bkDownload" ${bk.busy || !info || !bk.selected?.size ? "disabled" : ""}>
+          ${bk.busy ? "Preparo…" : "Scarica backup"}</button></div>
+      <div class="bcard"><h2>♻️ Ripristina da un backup</h2>
+        <p class="bdesc">Scegli un file di backup Habix: prima vedi l'anteprima
+        con i conflitti, poi decidi tu cosa ripristinare, sezione per sezione.</p>
+        <label class="bghost" style="display:inline-block">Scegli file…
+          <input id="bkFile" type="file" accept="application/json,.json" hidden></label>
+        ${bk.fileName ? `<p class="bdesc">File: ${this._esc(bk.fileName)}</p>` : ""}
+        ${bk.pendingEncrypted ? `
+          <label><b>Password del backup</b></label>
+          <input class="btext" id="bkImportPassword" type="password"
+            autocomplete="current-password" value="${this._esc(bk.importPassword || "")}">
+          <button class="bprimary" id="bkUnlock" ${bk.busy ? "disabled" : ""}>
+            ${bk.busy ? "Apro…" : "Apri e mostra anteprima"}</button>` : ""}
+        <p class="bdesc">Key Vault non è mai nel backup: password e PIN restano
+        solo nel loro vault cifrato. Le carte fedeltà vanno reinserite a mano.</p></div>
+      ${preview}${results}
+      </section></main>`;
+    this._bindSectionHead();
+    const q = s => this.shadowRoot.querySelector(s);
+    this.shadowRoot.querySelectorAll("[data-bk-section]").forEach(i =>
+      i.onchange = () => {
+        i.checked ? bk.selected.add(i.dataset.bkSection)
+                  : bk.selected.delete(i.dataset.bkSection);
+        this._render();
+      });
+    if (q("#bkPassword")) q("#bkPassword").oninput = e => bk.password = e.target.value;
+    if (q("#bkDownload")) q("#bkDownload").onclick = () => this._downloadBackup();
+    if (q("#bkFile")) q("#bkFile").onchange = e =>
+      e.target.files[0] && this._importBackupFile(e.target.files[0]);
+    if (q("#bkImportPassword")) q("#bkImportPassword").oninput =
+      e => bk.importPassword = e.target.value;
+    if (q("#bkUnlock")) q("#bkUnlock").onclick = () => this._unlockBackup();
+    this.shadowRoot.querySelectorAll("[data-bk-restore]").forEach(i =>
+      i.onchange = () => {
+        i.checked ? bk.restoreSelected.add(i.dataset.bkRestore)
+                  : bk.restoreSelected.delete(i.dataset.bkRestore);
+        this._render();
+      });
+    if (q("#bkConfirm")) q("#bkConfirm").onchange = e => {
+      bk.confirm = e.target.checked; this._render();
+    };
+    if (q("#bkRestore")) q("#bkRestore").onclick = () => this._restoreBackup();
+  }
+  async _openUpdates() {
+    this._view = "updates";
+    this._up = this._up || { data: null, selected: new Set(), confirm: false,
+      restartConfirm: false, error: "", busy: false, result: null,
+      installResults: null };
+    this._render();
+    if (!this._up.data) {
+      try { this._up.data = await this._ws("jarvis_setup/updates/get"); }
+      catch (e) { this._up.error = String(e.message || e); }
+      this._render();
+    }
+  }
+  async _installUpdates() {
+    const up = this._up;
+    up.busy = true; up.error = ""; up.result = null; this._render();
+    try {
+      const res = await this._ws("jarvis_setup/updates/install", {
+        entity_ids: [...up.selected], confirm: true });
+      up.installResults = res.results;
+      up.data = res.updates;
+      up.selected = new Set();
+      up.confirm = false;
+      up.result = "Installazione terminata: controlla l'esito per voce. "
+        + "Se serve un riavvio, è il pulsante separato qui sotto: mai automatico.";
+    } catch (e) { up.error = String(e.message || e); }
+    up.busy = false; this._render();
+  }
+  async _restartHa() {
+    const up = this._up;
+    up.busy = true; up.error = ""; this._render();
+    try {
+      await this._ws("jarvis_setup/updates/restart", { confirm: true });
+      up.result = "🔄 Riavvio avviato: Home Assistant tornerà tra poco.";
+      up.restartConfirm = false;
+    } catch (e) { up.error = String(e.message || e); }
+    up.busy = false; this._render();
+  }
+  _renderUpdates() {
+    const up = this._up || {};
+    const data = up.data;
+    const kinds = [["sistema", "🏠 Home Assistant e sistema"],
+      ["habix", "🧩 Integrazioni Habix"],
+      ["integrazioni", "🔌 Altre integrazioni"],
+      ["dispositivi", "📟 Dispositivi"],
+      ["app", "📱 App telefono"]];
+    const row = r => `
+      <div class="brow">
+        ${r.installable ? `<input type="checkbox" data-up-select="${this._esc(r.entity_id)}"
+          ${up.selected?.has(r.entity_id) ? "checked" : ""}>` : `<span style="width:22px"></span>`}
+        <span style="flex:1;min-width:0"><b>${this._esc(r.name)}
+          ${r.update_available ? `<span class="bchip ok">⬆ aggiornamento</span>` : ""}
+          ${r.in_progress ? `<span class="bchip attenzione">in corso…</span>` : ""}</b>
+        <small class="bver">${r.installed_version ? "Installata <b>" + this._esc(r.installed_version) + "</b>" : "Versione installata non nota"}
+          ${r.latest_version ? " → disponibile <b>" + this._esc(r.latest_version) + "</b>" : ""}</small>
+        <small><span class="bchip ${this._esc(r.compatibility.status)}">compatibilità ${this._esc(r.compatibility.status)}</span>
+          ${this._esc(r.compatibility.note)}</small>
+        ${r.note ? `<small>${this._esc(r.note)}</small>` : ""}
+        ${r.skipped_version ? `<small>Versione ${this._esc(r.skipped_version)} saltata in precedenza.</small>` : ""}
+        ${r.release_summary || r.release_url ? `<details><summary>Novità della release</summary>
+          ${r.release_summary ? `<div class="bsummary">${this._esc(r.release_summary)}</div>` : ""}
+          ${r.release_url ? `<p><a href="${this._esc(r.release_url)}" target="_blank" rel="noopener">Apri la release ↗</a></p>` : ""}
+          </details>` : ""}
+        </span></div>`;
+    const groups = !data ? `<div class="bcard bwide">Lettura aggiornamenti in corso…</div>`
+      : kinds.map(([kind, label]) => {
+          const rows = data.rows.filter(r => r.kind === kind);
+          return rows.length ? `<div class="bcard bwide"><h2>${label}</h2>
+            ${rows.map(row).join("")}</div>` : "";
+        }).join("");
+    const results = up.installResults?.length ? `
+      <div class="bcard bwide"><h2>Esito installazione</h2>
+      ${up.installResults.map(r => `<div class="brow"><span>${r.ok ? "✅" : "⚠️"}</span>
+        <span><b>${this._esc(r.entity_id)}</b><small>${this._esc(r.detail)}</small></span></div>`).join("")}</div>` : "";
+    this.shadowRoot.innerHTML = `${this._backupStyle()}<main class="bwrap">
+      ${this._sectionHead("Centro aggiornamenti", "Habix Home Suite · Solo amministratori · Mai automatici")}
+      ${up.error ? `<div class="berr">⚠️ ${this._esc(up.error)}</div>` : ""}
+      ${up.result ? `<div class="bok">${this._esc(up.result)}</div>` : ""}
+      <p class="bdesc" style="margin-top:14px">Home Assistant ${this._esc(data?.ha_version || "…")} ·
+        ${data ? data.counts.available + " aggiornamenti disponibili, "
+          + data.counts.installable + " installabili da qui" : "lettura in corso"}.
+        Scegli tu cosa installare: niente parte da solo.</p>
+      <section class="bgrid">${groups}${results}
+      <div class="bcard bwide"><h2>Installa gli aggiornamenti scelti</h2>
+        <p class="bdesc">${up.selected?.size || 0} voci scelte.
+        <button class="bghost" id="upSelectAll">Seleziona tutti gli installabili</button>
+        <button class="bghost" id="upRefresh">↻ Rileggi</button></p>
+        <label class="brow"><input type="checkbox" id="upConfirm" ${up.confirm ? "checked" : ""}>
+          <span><b>Confermo: installa ora gli aggiornamenti scelti</b>
+          <small>Un'installazione alla volta, esito per voce. Il riavvio, se serve, lo decidi dopo col pulsante separato.</small></span></label>
+        <button class="bprimary" id="upInstall"
+          ${up.busy || !up.confirm || !up.selected?.size ? "disabled" : ""}>
+          ${up.busy ? "Installo…" : "Installa gli aggiornamenti scelti"}</button></div>
+      <div class="bcard bwide"><h2>🔄 Riavvio Home Assistant</h2>
+        <p class="bdesc">Separato dall'installazione: riavvia solo quando lo confermi qui.
+        Durante il riavvio la casa non risponde per qualche minuto.</p>
+        <label class="brow"><input type="checkbox" id="upRestartConfirm" ${up.restartConfirm ? "checked" : ""}>
+          <span><b>Confermo il riavvio ora</b></span></label>
+        <button class="bghost" id="upRestart" ${up.busy || !up.restartConfirm ? "disabled" : ""}>
+          Riavvia Home Assistant ora</button></div>
+      </section></main>`;
+    this._bindSectionHead();
+    const q = s => this.shadowRoot.querySelector(s);
+    this.shadowRoot.querySelectorAll("[data-up-select]").forEach(i =>
+      i.onchange = () => {
+        i.checked ? up.selected.add(i.dataset.upSelect)
+                  : up.selected.delete(i.dataset.upSelect);
+        this._render();
+      });
+    if (q("#upSelectAll")) q("#upSelectAll").onclick = () => {
+      up.selected = new Set((data?.rows || []).filter(r => r.installable)
+        .map(r => r.entity_id));
+      this._render();
+    };
+    if (q("#upRefresh")) q("#upRefresh").onclick = async () => {
+      up.data = null; up.error = ""; this._render();
+      try { up.data = await this._ws("jarvis_setup/updates/get"); }
+      catch (e) { up.error = String(e.message || e); }
+      this._render();
+    };
+    if (q("#upConfirm")) q("#upConfirm").onchange = e => {
+      up.confirm = e.target.checked; this._render();
+    };
+    if (q("#upInstall")) q("#upInstall").onclick = () => this._installUpdates();
+    if (q("#upRestartConfirm")) q("#upRestartConfirm").onchange = e => {
+      up.restartConfirm = e.target.checked; this._render();
+    };
+    if (q("#upRestart")) q("#upRestart").onclick = () => this._restartHa();
+  }
   _renderHabix() {
     const habix = this._data?.habix;
     const counts = habix?.counts || { installed: 0, needs_configuration: 0, ok: 0, updates: 0 };
@@ -1144,7 +1544,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       @media(max-width:870px){
         .layout{grid-template-columns:1fr}.side{display:none}.main{padding:16px 16px 86px}
         .hgrid{grid-template-columns:1fr}.stat{margin-left:0;width:100%}.stat div{flex:1}
-        .admin{display:none}.hero h2{font-size:19px}
+        .admin{display:none}.hero h2{font-size:19px}.setupBtn{padding:7px 10px;font-size:13px}.topbar{flex-wrap:wrap}
         .cat.needs{display:block}
         .bottomnav{display:flex;justify-content:space-around;position:fixed;left:0;right:0;bottom:0;border-top:1px solid rgba(255,255,255,.09);background:#1B1C1E;padding:8px 2px calc(8px + env(safe-area-inset-bottom));z-index:5}
         .bottomnav button{background:transparent;border:0;color:inherit;opacity:.7;font-size:11px;cursor:pointer;padding:2px 6px}
@@ -1159,11 +1559,15 @@ class HabixHomeSuitePanel extends HTMLElement {
       <div class="logo">${this._logo("habix")}</div>
       <div><strong>Habix Home Suite</strong><small>Configurazione della casa</small></div>
       <div class="spacer"></div>
+      <button class="setupBtn" id="toBackup">💾 Backup</button>
+      <button class="setupBtn" id="toUpdates">⬆ Aggiornamenti</button>
       <button class="setupBtn" id="toSetup">Setup guidato</button>
       <span class="admin">Solo amministratori</span>
     </div>
     <div class="layout">
-      <nav class="side">${sideCats.map(c => `<button data-cat="${c.key}" class="${this._cat === c.key ? "attiva" : ""}">${c.icon} ${this._esc(c.name)} <span class="n">${c.count}</span></button>`).join("")}</nav>
+      <nav class="side">${sideCats.map(c => `<button data-cat="${c.key}" class="${this._cat === c.key ? "attiva" : ""}">${c.icon} ${this._esc(c.name)} <span class="n">${c.count}</span></button>`).join("")}
+        <button id="sideBackup">💾 Backup configurazioni</button>
+        <button id="sideUpdates">⬆ Centro aggiornamenti</button></nav>
       <div class="main">
         <div class="hero"><div><h2>${heroTitle}</h2><p>${heroText}</p></div>
           <div class="stat"><div><b>${counts.installed}</b><span>installate</span></div>
@@ -1180,6 +1584,10 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#menuBtn")) q("#menuBtn").onclick = () => this.dispatchEvent(
       new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
     if (q("#toSetup")) q("#toSetup").onclick = () => { this._view = "setup"; this._render(); };
+    if (q("#toBackup")) q("#toBackup").onclick = () => this._openBackup();
+    if (q("#toUpdates")) q("#toUpdates").onclick = () => this._openUpdates();
+    if (q("#sideBackup")) q("#sideBackup").onclick = () => this._openBackup();
+    if (q("#sideUpdates")) q("#sideUpdates").onclick = () => this._openUpdates();
     this.shadowRoot.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => {
       this._cat = b.dataset.cat; this._filter = "tutte"; this._render();
     });
@@ -1220,6 +1628,8 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (this._view === "reminder") return this._renderReminder();
     if (this._view === "suite") return this._renderSuite();
     if (this._view === "jarvis_cards") return this._renderJarvisCards();
+    if (this._view === "backup") return this._renderBackup();
+    if (this._view === "updates") return this._renderUpdates();
     const d = this._data?.detection || {};
     const steps = ["Rilevamento", "Moduli", "Casa e persone", "Piano", "Applica", "Verifica"];
     const chip = s => `<span class="chip ${s}">${{ ok: "✓ ok", done: "✓ già presente", ready: "pronto", install: "installa", configure: "configura", manual: "manuale", todo: "da fare" }[s] || s}</span>`;
@@ -1345,6 +1755,6 @@ class HabixHomeSuitePanel extends HTMLElement {
     if (q("#rollback")) q("#rollback").onclick = () => this._rollback();
   }
 }
-const PANEL_TAG = "habix-home-suite-panel-0-4-6";
+const PANEL_TAG = "habix-home-suite-panel-0-5-0";
 if (!customElements.get(PANEL_TAG))
   customElements.define(PANEL_TAG, HabixHomeSuitePanel);
