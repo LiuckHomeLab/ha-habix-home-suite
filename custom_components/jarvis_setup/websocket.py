@@ -468,7 +468,13 @@ async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
         states.append({"entity_id": state.entity_id, "state": state.state,
                        "platform": plat, "device_id": device_id,
                        "attributes": dict(state.attributes)})
-    detection = (await _detection(hass))["integrations"]
+    detection = dict((await _detection(hass))["integrations"])
+    from .const import VERSION as SUITE_VERSION
+    from .logic import HABIX_INTEGRATIONS as _catalog
+    catalog = [{"domain": "jarvis_setup", "name": "Habix Home Suite"},
+               *_catalog]
+    detection["jarvis_setup"] = {"installed": True,
+                                 "version": SUITE_VERSION}
     app_info = None
     res = await _ws_call(hass, connection, "habix_confirm/status", {})
     if res and "error" not in res:
@@ -480,7 +486,7 @@ async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
                          "app_version": d.get("app_version")}
                         for d in result.get("devices") or []],
         }
-    return aggregate_updates(states, HABIX_INTEGRATIONS, detection,
+    return aggregate_updates(states, catalog, detection,
                              app_info, HA_VERSION)
 
 
@@ -1252,14 +1258,18 @@ def async_register_websocket(hass: HomeAssistant) -> None:
                 msg["id"], "not_confirmed",
                 "Installazione non confermata o nessuna voce scelta.")
             return
+        payload = await _updates_payload(hass, connection)
+        allowed = {r["entity_id"] for r in payload["rows"]
+                   if r.get("installable") and r.get("entity_id")}
         results = []
         for entity_id in msg["entity_ids"]:
             state = hass.states.get(entity_id)
-            if state is None or not entity_id.startswith("update.") \
+            if entity_id not in allowed or state is None \
+                    or not entity_id.startswith("update.") \
                     or state.state != "on":
                 results.append({"entity_id": entity_id, "ok": False,
-                                "detail": "Nessun aggiornamento in attesa "
-                                          "per questa voce: saltata."})
+                                "detail": "Non è un aggiornamento della "
+                                          "suite Habix in attesa: saltata."})
                 continue
             try:
                 await asyncio.wait_for(hass.services.async_call(

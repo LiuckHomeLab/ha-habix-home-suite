@@ -185,21 +185,21 @@ def test_aggregate_updates_kinds_catalog_and_app():
     result = aggregate_updates(states, HABIX_INTEGRATIONS, detection, app,
                                "2026.12.2")
     rows = {r["id"]: r for r in result["rows"]}
-    assert rows["update.home_assistant_core_update"]["kind"] == "sistema"
+    assert "update.home_assistant_core_update" not in rows
     assert rows["update.smart_basket_update"]["kind"] == "habix"
     assert rows["update.smart_basket_update"]["installable"] is True
-    assert rows["update.televisore_firmware"]["kind"] == "dispositivi"
-    assert rows["update.meteo"]["kind"] == "integrazioni"
-    assert rows["update.meteo"]["update_available"] is False
+    assert "update.televisore_firmware" not in rows
+    assert "update.meteo" not in rows
+    assert {r["kind"] for r in rows.values()} <= {"habix", "app"}
     # Catalogo Habix inclusi Confirm/Shortcuts anche senza update entity.
     assert rows["habix:habix_confirm"]["installed_version"] == "0.1.9"
     assert rows["habix:habix_shortcuts"]["installed_version"] == "0.1.4"
     assert rows["habix:habix_confirm"]["installable"] is False
-    assert "Marketplace" in rows["habix:habix_confirm"]["note"]
+    assert rows["habix:habix_confirm"]["note"] == ""
     # App: aggiornamento dichiarato, mai installabile da HA.
     assert rows["habix_home_app"]["update_available"] is True
     assert rows["habix_home_app"]["installable"] is False
-    assert result["counts"]["installable"] == 3
+    assert result["counts"]["installable"] == 1
 
 
 def test_aggregate_updates_app_unknown_declared():
@@ -264,3 +264,16 @@ async function key(pw, salt, it) {
     assert '"ok":true' in proc.stdout
     assert "wrong-password-rejected" in proc.stdout
     assert "WRONG-PASSWORD-ACCEPTED" not in proc.stdout
+
+
+def test_updates_panel_only_suite_and_compact_when_current():
+    js = PANEL.read_text(encoding="utf-8")
+    assert "Solo app della suite Habix" in js
+    assert "Altre integrazioni" not in js
+    assert "Home Assistant e sistema" not in js
+    assert 'r.kind === "habix" || r.kind === "app"' in js
+    assert '"Installata " + this._esc(version(r.installed_version))' in js
+    # Dettagli release/compatibilità solo nel ramo aggiornamento reale.
+    current = js.split("if (!r.update_available) {", 1)[1].split("return `", 1)[0]
+    assert "compatibilità" not in current
+    assert "Novità della release" not in current

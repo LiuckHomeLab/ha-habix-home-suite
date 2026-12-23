@@ -387,7 +387,7 @@ def aggregate_updates(update_states: list[dict[str, Any]],
                       detection: dict[str, Any],
                       app_info: dict[str, Any] | None,
                       ha_version: Any) -> dict[str, Any]:
-    """Aggrega update entity HA + catalogo Habix + app Habix Home.
+    """Aggrega solo integrazioni della suite Habix + app Habix Home.
 
     ``update_states``: [{entity_id, state, platform, device_id,
     attributes}]. ``detection``: dominio -> {installed, version}.
@@ -412,18 +412,12 @@ def aggregate_updates(update_states: list[dict[str, Any]],
                         _norm(meta["name"]) in {_norm(name), _norm(title)}:
                     domain = cand
                     break
-        if domain:
-            matched_domains.add(domain)
-            kind = "habix"
-        elif platform in ("hassio", "homeassistant", "supervisor") or \
-                "home_assistant" in entity_id or \
-                _norm(title) in ("homeassistantcore", "homeassistantos",
-                                 "homeassistantsupervisor"):
-            kind = "sistema"
-        elif state.get("device_id"):
-            kind = "dispositivi"
-        else:
-            kind = "integrazioni"
+        if not domain:
+            # Centro aggiornamenti Habix: HA/sistema, dispositivi e altre
+            # integrazioni restano fuori, anche se espongono update entity.
+            continue
+        matched_domains.add(domain)
+        kind = "habix"
         available = state.get("state") == "on" and \
             version_newer(latest, installed) is not False and \
             latest is not None and str(latest) != str(installed)
@@ -440,7 +434,7 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "compatibility": compatibility(attrs.get("release_summary"),
                                            ha_version),
             "installable": bool(available),
-            "note": "" if available else "Nessun aggiornamento in attesa.",
+            "note": "",
         })
     # Catalogo Habix senza update entity: versione installata nota,
     # aggiornamento dal Marketplace (mai inventato).
@@ -458,11 +452,9 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "latest_version": None, "update_available": False,
             "in_progress": False, "release_summary": "",
             "release_url": None, "skipped_version": None,
-            "compatibility": {"status": "ignota",
-                              "note": "Compatibilità non dichiarata."},
+            "compatibility": {"status": "ignota", "note": ""},
             "installable": False,
-            "note": "Nessuna entità di aggiornamento: eventuali nuove "
-                    "versioni si vedono nel Marketplace.",
+            "note": "",
         })
     # App Habix Home: versione disponibile da Confirm, telefoni abbinati.
     if app_info and app_info.get("available_version"):
@@ -503,8 +495,7 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "installable": False,
             "note": "Versione non nota.",
         })
-    order = {"sistema": 0, "habix": 1, "integrazioni": 2,
-             "dispositivi": 3, "app": 4}
+    order = {"habix": 0, "app": 1}
     rows.sort(key=lambda r: (order.get(r["kind"], 9),
                              not r["update_available"],
                              str(r["name"]).lower()))

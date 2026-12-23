@@ -48,12 +48,13 @@ pagina di configurazione di ciascuna.
   (AES-GCM/PBKDF2, la password non arriva a Home Assistant), import con
   anteprima, conflitti dichiarati e ripristino selettivo. Key Vault,
   credenziali, codici e carte fedeltà non sono mai nel file.
-- **Centro aggiornamenti**: Home Assistant/sistema, integrazioni Habix
-  (incluse Confirm e Shortcuts), altre integrazioni, dispositivi e app
-  Habix Home in un'unica lista, con novità della release e
-  compatibilità dichiarata (nota o ignota). Installazione in blocco
-  solo su conferma esplicita dell'amministratore, mai automatica;
-  riavvio solo col pulsante separato.
+- **Centro aggiornamenti**: solo integrazioni della suite Habix
+  (incluse Suite, Confirm e Shortcuts) e app Habix Home. Se è tutto
+  aggiornato ogni voce mostra solo nome e versione installata;
+  compatibilità e novità compaiono solo per un aggiornamento reale.
+  Installazione in blocco solo su conferma esplicita
+  dell'amministratore, mai automatica; riavvio solo col pulsante
+  separato.
 
 ## Installazione
 

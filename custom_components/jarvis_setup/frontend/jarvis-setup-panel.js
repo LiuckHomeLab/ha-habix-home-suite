@@ -1,4 +1,4 @@
-// Habix Home Suite v0.5.1 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.5.2 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -1370,20 +1370,31 @@ class HabixHomeSuitePanel extends HTMLElement {
   _renderUpdates() {
     const up = this._up || {};
     const data = up.data;
-    const kinds = [["sistema", "🏠 Home Assistant e sistema"],
-      ["habix", "🧩 Integrazioni Habix"],
-      ["integrazioni", "🔌 Altre integrazioni"],
-      ["dispositivi", "📟 Dispositivi"],
-      ["app", "📱 App telefono"]];
-    const row = r => `
-      <div class="brow">
+    const rows = (data?.rows || []).filter(r =>
+      r.kind === "habix" || r.kind === "app");
+    const installable = rows.filter(r => r.installable);
+    const version = v => {
+      const text = String(v || "").trim();
+      return text ? (text.startsWith("v") ? text : "v" + text) : "";
+    };
+    const row = r => {
+      if (!r.update_available) {
+        const installed = r.installed_version
+          ? (r.kind === "app" ? this._esc(r.installed_version)
+            : "Installata " + this._esc(version(r.installed_version)))
+          : "Versione installata non nota";
+        return `<div class="brow urow"><span style="flex:1;min-width:0">
+          <b>${this._esc(r.name)}</b><small>${installed}</small></span></div>`;
+      }
+      return `
+      <div class="brow urow">
         ${r.installable ? `<input type="checkbox" data-up-select="${this._esc(r.entity_id)}"
-          ${up.selected?.has(r.entity_id) ? "checked" : ""}>` : `<span style="width:22px"></span>`}
+          ${up.selected?.has(r.entity_id) ? "checked" : ""}>` : ""}
         <span style="flex:1;min-width:0"><b>${this._esc(r.name)}
-          ${r.update_available ? `<span class="bchip ok">⬆ aggiornamento</span>` : ""}
+          <span class="bchip ok">⬆ aggiornamento</span>
           ${r.in_progress ? `<span class="bchip attenzione">in corso…</span>` : ""}</b>
-        <small class="bver">${r.installed_version ? "Installata <b>" + this._esc(r.installed_version) + "</b>" : "Versione installata non nota"}
-          ${r.latest_version ? " → disponibile <b>" + this._esc(r.latest_version) + "</b>" : ""}</small>
+        <small class="bver">Installata <b>${this._esc(version(r.installed_version) || "non nota")}</b>
+          → disponibile <b>${this._esc(version(r.latest_version))}</b></small>
         <small><span class="bchip ${this._esc(r.compatibility.status)}">compatibilità ${this._esc(r.compatibility.status)}</span>
           ${this._esc(r.compatibility.note)}</small>
         ${r.note ? `<small>${this._esc(r.note)}</small>` : ""}
@@ -1393,42 +1404,45 @@ class HabixHomeSuitePanel extends HTMLElement {
           ${r.release_url ? `<p><a href="${this._esc(r.release_url)}" target="_blank" rel="noopener">Apri la release ↗</a></p>` : ""}
           </details>` : ""}
         </span></div>`;
-    const groups = !data ? `<div class="bcard bwide">Lettura aggiornamenti in corso…</div>`
-      : kinds.map(([kind, label]) => {
-          const rows = data.rows.filter(r => r.kind === kind);
-          return rows.length ? `<div class="bcard bwide"><h2>${label}</h2>
-            ${rows.map(row).join("")}</div>` : "";
-        }).join("");
+    };
+    const list = !data
+      ? `<div class="bcard bwide">Lettura aggiornamenti in corso…</div>`
+      : `<div class="bcard bwide"><h2>🧩 App della suite</h2>${rows.map(row).join("")}</div>`;
     const results = up.installResults?.length ? `
       <div class="bcard bwide"><h2>Esito installazione</h2>
       ${up.installResults.map(r => `<div class="brow"><span>${r.ok ? "✅" : "⚠️"}</span>
         <span><b>${this._esc(r.entity_id)}</b><small>${this._esc(r.detail)}</small></span></div>`).join("")}</div>` : "";
-    this.shadowRoot.innerHTML = `${this._backupStyle()}<main class="bwrap">
-      ${this._sectionHead("Centro aggiornamenti", "Habix Home Suite · Solo amministratori · Mai automatici")}
-      ${up.error ? `<div class="berr">⚠️ ${this._esc(up.error)}</div>` : ""}
-      ${up.result ? `<div class="bok">${this._esc(up.result)}</div>` : ""}
-      <p class="bdesc" style="margin-top:14px">Home Assistant ${this._esc(data?.ha_version || "…")} ·
-        ${data ? data.counts.available + " aggiornamenti disponibili, "
-          + data.counts.installable + " installabili da qui" : "lettura in corso"}.
-        Scegli tu cosa installare: niente parte da solo.</p>
-      <section class="bgrid">${groups}${results}
+    const installCard = installable.length ? `
       <div class="bcard bwide"><h2>Installa gli aggiornamenti scelti</h2>
         <p class="bdesc">${up.selected?.size || 0} voci scelte.
-        <button class="bghost" id="upSelectAll">Seleziona tutti gli installabili</button>
+        <button class="bghost" id="upSelectAll">Seleziona tutti</button>
         <button class="bghost" id="upRefresh">↻ Rileggi</button></p>
         <label class="brow"><input type="checkbox" id="upConfirm" ${up.confirm ? "checked" : ""}>
           <span><b>Confermo: installa ora gli aggiornamenti scelti</b>
-          <small>Un'installazione alla volta, esito per voce. Il riavvio, se serve, lo decidi dopo col pulsante separato.</small></span></label>
+          <small>Il riavvio, se serve, lo decidi dopo col pulsante separato.</small></span></label>
         <button class="bprimary" id="upInstall"
           ${up.busy || !up.confirm || !up.selected?.size ? "disabled" : ""}>
-          ${up.busy ? "Installo…" : "Installa gli aggiornamenti scelti"}</button></div>
+          ${up.busy ? "Installo…" : "Installa gli aggiornamenti scelti"}</button></div>` : "";
+    const restartCard = installable.length || up.installResults?.length ? `
       <div class="bcard bwide"><h2>🔄 Riavvio Home Assistant</h2>
-        <p class="bdesc">Separato dall'installazione: riavvia solo quando lo confermi qui.
-        Durante il riavvio la casa non risponde per qualche minuto.</p>
+        <p class="bdesc">Separato dall'installazione: riavvia solo quando lo confermi qui.</p>
         <label class="brow"><input type="checkbox" id="upRestartConfirm" ${up.restartConfirm ? "checked" : ""}>
           <span><b>Confermo il riavvio ora</b></span></label>
         <button class="bghost" id="upRestart" ${up.busy || !up.restartConfirm ? "disabled" : ""}>
-          Riavvia Home Assistant ora</button></div>
+          Riavvia Home Assistant ora</button></div>` : "";
+    this.shadowRoot.innerHTML = `${this._backupStyle()}<style>
+      .urow{padding:9px 0}.urow b{font-size:16px}.urow small{margin-top:1px}
+      @media(max-width:700px){.bcard{padding:14px}.urow{padding:8px 0}}
+      </style><main class="bwrap">
+      ${this._sectionHead("Centro aggiornamenti", "Solo app della suite Habix · Mai automatici")}
+      ${up.error ? `<div class="berr">⚠️ ${this._esc(up.error)}</div>` : ""}
+      ${up.result ? `<div class="bok">${this._esc(up.result)}</div>` : ""}
+      <p class="bdesc" style="margin-top:12px">${!data ? "Lettura in corso…"
+        : data.counts.available
+          ? data.counts.available + " aggiornamenti disponibili. Scegli tu cosa installare."
+          : "Tutto aggiornato."}
+        ${installable.length ? "" : `<button class="bghost" id="upRefresh" style="padding:7px 12px;margin-left:8px">↻ Rileggi</button>`}</p>
+      <section class="bgrid">${list}${results}${installCard}${restartCard}
       </section></main>`;
     this._bindSectionHead();
     const q = s => this.shadowRoot.querySelector(s);
@@ -1439,16 +1453,16 @@ class HabixHomeSuitePanel extends HTMLElement {
         this._render();
       });
     if (q("#upSelectAll")) q("#upSelectAll").onclick = () => {
-      up.selected = new Set((data?.rows || []).filter(r => r.installable)
-        .map(r => r.entity_id));
+      up.selected = new Set(installable.map(r => r.entity_id));
       this._render();
     };
-    if (q("#upRefresh")) q("#upRefresh").onclick = async () => {
-      up.data = null; up.error = ""; this._render();
-      try { up.data = await this._ws("jarvis_setup/updates/get"); }
-      catch (e) { up.error = String(e.message || e); }
-      this._render();
-    };
+    this.shadowRoot.querySelectorAll("#upRefresh").forEach(btn =>
+      btn.onclick = async () => {
+        up.data = null; up.error = ""; this._render();
+        try { up.data = await this._ws("jarvis_setup/updates/get"); }
+        catch (e) { up.error = String(e.message || e); }
+        this._render();
+      });
     if (q("#upConfirm")) q("#upConfirm").onchange = e => {
       up.confirm = e.target.checked; this._render();
     };
@@ -1769,11 +1783,12 @@ HabixHomeSuitePanel.prototype._render = function () {
     this.shadowRoot.innerHTML = `<div style="font-family:system-ui,sans-serif;background:#101112;color:#F5F5F5;min-height:100%;padding:24px"><h2>Habix Home Suite</h2><p style="color:#F87171">⚠️ Errore caricamento pannello: ${String(e?.message || e).replace(/[<>&"]/g, "")}</p><p>Chiudi e riapri il pannello; se resta, segnala questo messaggio.</p></div>`;
   }
 };
-const PANEL_TAG = "habix-home-suite-panel-0-5-1";
+const PANEL_TAG = "habix-home-suite-panel-0-5-2";
 // Alias versioni recenti: se Companion ha in sessione la registrazione
 // pannello precedente ma scarica questo JS, il vecchio tag deve comunque
 // istanziare il pannello nuovo (altrimenti elemento ignoto = nero).
-for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-0",
+for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-1",
+    "habix-home-suite-panel-0-5-0",
     "habix-home-suite-panel-0-4-6", "habix-home-suite-panel-0-4-5",
     "habix-home-suite-panel-0-4-4", "habix-home-suite-panel-0-4-3"]) {
   if (!customElements.get(tag))
