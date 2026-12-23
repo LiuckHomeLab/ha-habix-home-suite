@@ -161,7 +161,7 @@ async def _snapshot(hass: HomeAssistant) -> dict[str, Any]:
 
 
 async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
-                   payload: dict[str, Any]) -> Any:
+                   payload: dict[str, Any], timeout: float = 10) -> Any:
     """Chiama un handler websocket interno; None se non disponibile."""
     handlers = hass.data.get(websocket_api.DOMAIN, {})
     handler = handlers.get(msg_type) if isinstance(handlers, dict) else None
@@ -182,6 +182,16 @@ async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
             result["error"] = {"code": code, "message": message}
             done.set()
 
+        def send_message(self, message):
+            if isinstance(message, dict) and message.get("type") == "result":
+                if message.get("success"):
+                    result["result"] = message.get("result")
+                else:
+                    result["error"] = message.get("error") or {
+                        "code": "error", "message": "Errore sconosciuto"}
+                done.set()
+
+        subscriptions: dict[str, Any] = {}
         user = connection.user
 
     # async_response registra un callback sincrono che schedula il task
@@ -191,7 +201,7 @@ async def _ws_call(hass: HomeAssistant, connection, msg_type: str,
         await returned
     if not done.is_set():
         try:
-            await asyncio.wait_for(done.wait(), timeout=10)
+            await asyncio.wait_for(done.wait(), timeout=timeout)
         except TimeoutError:
             return {"error": {"code": "timeout",
                               "message": f"{msg_type} senza risposta"}}
@@ -471,8 +481,8 @@ async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
     detection = dict((await _detection(hass))["integrations"])
     from .const import VERSION as SUITE_VERSION
     from .logic import HABIX_INTEGRATIONS as _catalog
-    catalog = [{"domain": "jarvis_setup", "name": "Habix Home Suite"},
-               *_catalog]
+    catalog = [{"domain": "jarvis_setup", "name": "Habix Home Suite",
+                "repo": "LiuckHomeLab/ha-habix-home-suite"}, *_catalog]
     detection["jarvis_setup"] = {"installed": True,
                                  "version": SUITE_VERSION}
     app_info = None
@@ -488,6 +498,76 @@ async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
         }
     return aggregate_updates(states, catalog, detection,
                              app_info, HA_VERSION)
+
+
+
+async def _install_missing_suite_app(hass: HomeAssistant, connection,
+                                     domain: str) -> dict[str, Any]:
+    """Installa una sola app suite mancante dal Marketplace.
+
+    Solo catalogo Habix, solo se davvero non rilevata: aggiunge il
+    repository se assente, lo aggiorna e installa senza parametro
+    version e con confirm_replace_built_in=False. Nessun riavvio.
+    """
+    from .backup_updates import find_marketplace_repository
+    from .logic import HABIX_INTEGRATIONS as _catalog
+
+    meta = next((m for m in _catalog if m["domain"] == domain), None)
+    if meta is None or not meta.get("repo"):
+        raise ValueError("Non è un'app della suite Habix installabile da qui.")
+    detection = (await _detection(hass))["integrations"].get(domain) or {}
+    if detection.get("installed"):
+        raise ValueError(f"{meta['name']} risulta già installata.")
+
+    async def marketplace(command: str, payload: dict[str, Any],
+                          timeout: float = 120) -> Any:
+        res = await _ws_call(hass, connection, command, payload,
+                             timeout=timeout)
+        if res is None:
+            raise ValueError("Marketplace non disponibile su questa "
+                             "Home Assistant.")
+        if isinstance(res, dict) and "error" in res:
+            error = res["error"] or {}
+            raise ValueError("Marketplace: " + str(
+                error.get("message") or error.get("code") or error))
+        return (res or {}).get("result") if isinstance(res, dict) else res
+
+    repositories = await marketplace("marketplace/repositories/list", {})
+    repo = find_marketplace_repository(
+        repositories if isinstance(repositories, list) else [], meta["repo"])
+    if repo is None:
+        await marketplace("marketplace/repositories/add",
+                          {"repository": meta["repo"],
+                           "category": "integration"})
+        repositories = await marketplace("marketplace/repositories/list", {})
+        repo = find_marketplace_repository(
+            repositories if isinstance(repositories, list) else [],
+            meta["repo"])
+    if repo is None:
+        raise ValueError(f"Repository {meta['repo']} non trovato nel "
+                         "Marketplace dopo l'aggiunta.")
+    repository_id = str(repo["id"])
+    if repo.get("installed"):
+        return {"domain": domain, "name": meta["name"], "ok": True,
+                "detail": "Già installata dal Marketplace: se non compare "
+                          "ancora, serve il riavvio separato qui sotto."}
+    # Refresh best-effort: noto che può andare in timeout pur avendo
+    # aggiornato; l'installazione resta la verifica vera, con errore
+    # visibile se fallisce.
+    try:
+        await marketplace("marketplace/repository/refresh",
+                          {"repository": repository_id}, timeout=60)
+    except Exception:  # noqa: BLE001 - dichiarato nei log, si installa
+        _LOGGER.debug("Refresh Marketplace %s non confermato",
+                      meta["repo"], exc_info=True)
+    await marketplace("marketplace/repository/install", {
+        "repository": repository_id,
+        "confirm_replace_built_in": False,
+    }, timeout=600)
+    return {"domain": domain, "name": meta["name"], "ok": True,
+            "detail": "Installata dal Marketplace. Riavvio separato, "
+                      "solo se lo confermi qui sotto; poi configurala "
+                      "dalla sua pagina Habix."}
 
 
 @callback
@@ -1287,6 +1367,34 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             "updates": await _updates_payload(hass, connection),
         })
 
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/updates/install_missing",
+        vol.Required("domain"): str,
+        vol.Required("confirm"): bool,
+    })
+    @websocket_api.async_response
+    async def ws_updates_install_missing(hass, connection, msg):
+        # Solo admin (decoratore), conferma esplicita, solo app suite
+        # mancante; nessun riavvio automatico.
+        if not msg["confirm"]:
+            connection.send_error(msg["id"], "not_confirmed",
+                                  "Installazione non confermata.")
+            return
+        try:
+            result = await _install_missing_suite_app(
+                hass, connection, msg["domain"])
+        except Exception as err:  # noqa: BLE001 - errore visibile in pagina
+            _LOGGER.exception("Installazione app suite %s fallita",
+                              msg.get("domain"))
+            connection.send_error(msg["id"], "install_failed", str(err))
+            return
+        connection.send_result(msg["id"], {
+            "results": [result],
+            "updates": await _updates_payload(hass, connection),
+        })
+
     @websocket_api.require_admin
     @websocket_api.websocket_command({
         vol.Required("type"): "jarvis_setup/updates/restart",
@@ -1310,5 +1418,5 @@ def async_register_websocket(hass: HomeAssistant) -> None:
                     ws_appliance_remove, ws_backup_get, ws_backup_export,
                     ws_backup_preview, ws_backup_restore,
                     ws_updates_get, ws_updates_install,
-                    ws_updates_restart, *_suite_ws):
+                    ws_updates_install_missing, ws_updates_restart, *_suite_ws):
         websocket_api.async_register_command(hass, handler)

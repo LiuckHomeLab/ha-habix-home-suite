@@ -34,11 +34,6 @@ pagina di configurazione di ciascuna.
   ma non attiva, il pulsante porta alla sua pagina in Impostazioni.
 - **Ricerca e filtri** (Tutte / Da configurare / A posto /
   Aggiornamenti); su telefono le da-configurare sono in testa.
-- **Setup guidato** per una casa nuova: rilevamento, moduli,
-  persone/notifiche, piano esplicito, applicazione solo dopo conferma,
-  verifica finale. Non crea plance: non può sapere quante stanze ha una
-  casa. Su una casa già configurata l'applicazione è bloccata lato
-  server (forzatura solo esplicita).
 - **Export/import** JSON (`habix-home-suite/1`, accettato anche il
   vecchio `jarvis-setup/1`) con rimozione automatica delle chiavi
   sensibili e snapshot di rollback.
@@ -54,7 +49,9 @@ pagina di configurazione di ciascuna.
   compatibilità e novità compaiono solo per un aggiornamento reale.
   Installazione in blocco solo su conferma esplicita
   dell'amministratore, mai automatica; riavvio solo col pulsante
-  separato.
+  separato. Un'app della suite non installata mostra **Non installata**
+  e pulsante **Installa**: dopo conferma esplicita viene installata dal
+  Marketplace, sempre con riavvio separato.
 
 ## Installazione
 
@@ -84,11 +81,9 @@ dichiarato come passo manuale, mai presentato come riuscito.
 ## Limiti noti
 
 - Il pannello è **solo per amministratori**.
-- Configura le integrazioni Habix: non le installa e non sostituisce
-  la loro configurazione iniziale (account, codici, dispositivi).
-- Il setup guidato non crea plance e su una casa già configurata è
-  bloccato, per non duplicare automazioni o riscrivere i destinatari
-  delle notifiche.
+- Dal Centro aggiornamenti può installare un'app della suite mancante
+  dal Marketplace, ma non sostituisce la sua configurazione iniziale
+  (account, codici, dispositivi).
 
 ## Compatibilità
 

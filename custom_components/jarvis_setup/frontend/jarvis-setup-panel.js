@@ -1,9 +1,12 @@
-// Habix Home Suite v0.5.2 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.5.3 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
 // renderizzare il logo incompleto. Ogni istanza ha il suo id.
 let habixLogoSeq = 0;
+// Setup guidato nascosto al momento (Luca, 23/12/2026): codice e dati
+// restano, basta rimettere true per riattivarlo in UI.
+const GUIDED_SETUP_VISIBLE = false;
 class HabixHomeSuitePanel extends HTMLElement {
   constructor() {
     super();
@@ -352,7 +355,7 @@ class HabixHomeSuitePanel extends HTMLElement {
           <div class="wrow"><span>Temperatura</span>${sensorSelect("system_temperature_entity")}</div>
         </details></div>
       <div class="wcard dwide"><h2>Controlli aggiuntivi</h2><p class="wdesc">Due controlli che aiutano a non lasciare cose a metà, soprattutto dopo un aggiornamento.</p>
-        <div class="wrow"><span>Setup guidato<small class="dsmall">Segnala le configurazioni incomplete delle integrazioni.</small></span>${sw("setup_check_enabled")}</div>
+        <div class="wrow"><span>Controllo configurazioni<small class="dsmall">Segnala le configurazioni incomplete delle integrazioni.</small></span>${sw("setup_check_enabled")}</div>
         <div class="wrow"><span>Controllo dopo gli aggiornamenti<small class="dsmall">Verifica che dispositivi importanti, plance e card siano ancora a posto.</small></span>${sw("health_check_enabled")}</div>
         <details class="ddetails"><summary>Tempi diversi per tipo di dispositivo</summary>
           <p class="wdesc">Facoltativo: 0 significa «usa il tempo generale» impostato sopra.</p>
@@ -1334,7 +1337,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     this._view = "updates";
     this._up = this._up || { data: null, selected: new Set(), confirm: false,
       restartConfirm: false, error: "", busy: false, result: null,
-      installResults: null };
+      installResults: null, pendingMissing: null, busyMissing: null };
     this._render();
     if (!this._up.data) {
       try { this._up.data = await this._ws("jarvis_setup/updates/get"); }
@@ -1357,6 +1360,21 @@ class HabixHomeSuitePanel extends HTMLElement {
     } catch (e) { up.error = String(e.message || e); }
     up.busy = false; this._render();
   }
+  async _installMissing(domain) {
+    const up = this._up;
+    up.busy = true; up.busyMissing = domain; up.error = ""; up.result = null;
+    this._render();
+    try {
+      const res = await this._ws("jarvis_setup/updates/install_missing", {
+        domain, confirm: true });
+      up.installResults = res.results;
+      up.data = res.updates;
+      up.pendingMissing = null;
+      up.result = "Installazione terminata: controlla l'esito qui sotto. "
+        + "Il riavvio è separato e mai automatico.";
+    } catch (e) { up.error = String(e.message || e); }
+    up.busy = false; up.busyMissing = null; this._render();
+  }
   async _restartHa() {
     const up = this._up;
     up.busy = true; up.error = ""; this._render();
@@ -1378,6 +1396,20 @@ class HabixHomeSuitePanel extends HTMLElement {
       return text ? (text.startsWith("v") ? text : "v" + text) : "";
     };
     const row = r => {
+      if (r.install_missing) {
+        const confirming = up.pendingMissing === r.domain;
+        return `<div class="brow urow"><span style="flex:1;min-width:0">
+          <b>${this._esc(r.name)}</b><small>Non installata</small>
+          ${confirming ? `<small>Confermi l'installazione dal Marketplace?
+            Dopo serve un riavvio separato, mai automatico.</small>` : ""}
+          </span>
+          ${confirming ? `<button class="bghost" data-up-missing-cancel>Annulla</button>
+            <button class="bghost" data-up-missing-confirm="${this._esc(r.domain)}"
+              ${up.busy ? "disabled" : ""}>${up.busyMissing === r.domain ? "Installo…" : "Conferma installazione"}</button>`
+            : `<button class="bghost" data-up-missing="${this._esc(r.domain)}"
+              ${up.busy ? "disabled" : ""}>Installa</button>`}
+          </div>`;
+      }
       if (!r.update_available) {
         const installed = r.installed_version
           ? (r.kind === "app" ? this._esc(r.installed_version)
@@ -1411,7 +1443,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     const results = up.installResults?.length ? `
       <div class="bcard bwide"><h2>Esito installazione</h2>
       ${up.installResults.map(r => `<div class="brow"><span>${r.ok ? "✅" : "⚠️"}</span>
-        <span><b>${this._esc(r.entity_id)}</b><small>${this._esc(r.detail)}</small></span></div>`).join("")}</div>` : "";
+        <span><b>${this._esc(r.name || r.entity_id)}</b><small>${this._esc(r.detail)}</small></span></div>`).join("")}</div>` : "";
     const installCard = installable.length ? `
       <div class="bcard bwide"><h2>Installa gli aggiornamenti scelti</h2>
         <p class="bdesc">${up.selected?.size || 0} voci scelte.
@@ -1438,8 +1470,10 @@ class HabixHomeSuitePanel extends HTMLElement {
       ${up.error ? `<div class="berr">⚠️ ${this._esc(up.error)}</div>` : ""}
       ${up.result ? `<div class="bok">${this._esc(up.result)}</div>` : ""}
       <p class="bdesc" style="margin-top:12px">${!data ? "Lettura in corso…"
-        : data.counts.available
-          ? data.counts.available + " aggiornamenti disponibili. Scegli tu cosa installare."
+        : data.counts.available || data.counts.missing
+          ? [data.counts.available ? data.counts.available + " aggiornamenti disponibili" : "",
+             data.counts.missing ? data.counts.missing + " app non installate" : ""]
+              .filter(Boolean).join(" · ") + ". Scegli tu cosa installare."
           : "Tutto aggiornato."}
         ${installable.length ? "" : `<button class="bghost" id="upRefresh" style="padding:7px 12px;margin-left:8px">↻ Rileggi</button>`}</p>
       <section class="bgrid">${list}${results}${installCard}${restartCard}
@@ -1452,6 +1486,12 @@ class HabixHomeSuitePanel extends HTMLElement {
                   : up.selected.delete(i.dataset.upSelect);
         this._render();
       });
+    this.shadowRoot.querySelectorAll("[data-up-missing]").forEach(btn =>
+      btn.onclick = () => { up.pendingMissing = btn.dataset.upMissing; this._render(); });
+    this.shadowRoot.querySelectorAll("[data-up-missing-cancel]").forEach(btn =>
+      btn.onclick = () => { up.pendingMissing = null; this._render(); });
+    this.shadowRoot.querySelectorAll("[data-up-missing-confirm]").forEach(btn =>
+      btn.onclick = () => this._installMissing(btn.dataset.upMissingConfirm));
     if (q("#upSelectAll")) q("#upSelectAll").onclick = () => {
       up.selected = new Set(installable.map(r => r.entity_id));
       this._render();
@@ -1581,7 +1621,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       <div class="spacer"></div>
       <button class="setupBtn" id="toBackup">💾 Backup</button>
       <button class="setupBtn" id="toUpdates">⬆ Aggiornamenti</button>
-      <button class="setupBtn" id="toSetup">Setup guidato</button>
+      ${GUIDED_SETUP_VISIBLE ? `<button class="setupBtn" id="toSetup">Setup guidato</button>` : ""}
       <span class="admin">Solo amministratori</span>
     </div>
     <div class="layout">
@@ -1641,6 +1681,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     };
   }
   _render() {
+    if (!GUIDED_SETUP_VISIBLE && this._view === "setup") this._view = "habix";
     if (this._view === "habix") return this._renderHabix();
     if (this._view === "waste") return this._renderWaste();
     if (this._view === "doctor") return this._renderDoctor();
@@ -1783,11 +1824,12 @@ HabixHomeSuitePanel.prototype._render = function () {
     this.shadowRoot.innerHTML = `<div style="font-family:system-ui,sans-serif;background:#101112;color:#F5F5F5;min-height:100%;padding:24px"><h2>Habix Home Suite</h2><p style="color:#F87171">⚠️ Errore caricamento pannello: ${String(e?.message || e).replace(/[<>&"]/g, "")}</p><p>Chiudi e riapri il pannello; se resta, segnala questo messaggio.</p></div>`;
   }
 };
-const PANEL_TAG = "habix-home-suite-panel-0-5-2";
+const PANEL_TAG = "habix-home-suite-panel-0-5-3";
 // Alias versioni recenti: se Companion ha in sessione la registrazione
 // pannello precedente ma scarica questo JS, il vecchio tag deve comunque
 // istanziare il pannello nuovo (altrimenti elemento ignoto = nero).
-for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-1",
+for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-2",
+    "habix-home-suite-panel-0-5-1",
     "habix-home-suite-panel-0-5-0",
     "habix-home-suite-panel-0-4-6", "habix-home-suite-panel-0-4-5",
     "habix-home-suite-panel-0-4-4", "habix-home-suite-panel-0-4-3"]) {

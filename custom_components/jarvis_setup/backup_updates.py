@@ -77,7 +77,7 @@ def sanitize_backup(value: Any, keep_keys: frozenset[str] = frozenset()) -> Any:
 SECTION_META: dict[str, dict[str, Any]] = {
     "suite": {
         "label": "Habix Home Suite",
-        "description": "Moduli scelti e risposte del setup guidato.",
+        "description": "Configurazioni Habix salvate nella suite.",
         "restorable": True,
     },
     "entry_options": {
@@ -382,6 +382,21 @@ def _norm(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
 
 
+def find_marketplace_repository(repositories: Any,
+                                full_name: str) -> dict[str, Any] | None:
+    """Unico repository Marketplace owner/repo, o None; duplicati = errore."""
+    wanted = str(full_name or "").strip().lower()
+    matches = [repo for repo in repositories or []
+               if isinstance(repo, dict)
+               and str(repo.get("full_name") or "").lower() == wanted
+               and repo.get("id") is not None]
+    if len(matches) > 1:
+        raise ValueError(
+            f"Più voci Marketplace per {full_name}: installala dal "
+            "Marketplace per scegliere quella giusta.")
+    return matches[0] if matches else None
+
+
 def aggregate_updates(update_states: list[dict[str, Any]],
                       habix_catalog: list[dict[str, Any]],
                       detection: dict[str, Any],
@@ -418,6 +433,8 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             continue
         matched_domains.add(domain)
         kind = "habix"
+        is_installed = bool(((detection or {}).get(domain) or {})
+                            .get("installed"))
         available = state.get("state") == "on" and \
             version_newer(latest, installed) is not False and \
             latest is not None and str(latest) != str(installed)
@@ -433,27 +450,35 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "skipped_version": attrs.get("skipped_version"),
             "compatibility": compatibility(attrs.get("release_summary"),
                                            ha_version),
-            "installable": bool(available),
+            "installed": is_installed,
+            "status": "installed" if is_installed else "missing",
+            "repo": catalog_by_domain[domain].get("repo"),
+            "installable": bool(available and is_installed),
+            "install_missing": bool(not is_installed
+                                    and catalog_by_domain[domain].get("repo")),
             "note": "",
         })
-    # Catalogo Habix senza update entity: versione installata nota,
-    # aggiornamento dal Marketplace (mai inventato).
+    # Catalogo Habix senza update entity: installate con sola versione;
+    # mancanti dichiarate e installabili dal Marketplace su conferma.
     for meta in habix_catalog:
         domain = meta["domain"]
         if domain in matched_domains:
             continue
         info = (detection or {}).get(domain) or {}
-        if not info.get("installed"):
-            continue
+        is_installed = bool(info.get("installed"))
         rows.append({
             "id": f"habix:{domain}", "kind": "habix", "domain": domain,
             "name": meta["name"], "entity_id": None,
-            "installed_version": info.get("version"),
+            "installed_version": info.get("version") if is_installed else None,
             "latest_version": None, "update_available": False,
             "in_progress": False, "release_summary": "",
             "release_url": None, "skipped_version": None,
             "compatibility": {"status": "ignota", "note": ""},
+            "installed": is_installed,
+            "status": "installed" if is_installed else "missing",
+            "repo": meta.get("repo"),
             "installable": False,
+            "install_missing": bool(not is_installed and meta.get("repo")),
             "note": "",
         })
     # App Habix Home: versione disponibile da Confirm, telefoni abbinati.
@@ -476,7 +501,8 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "compatibility": {"status": "ignota",
                               "note": "L'app si aggiorna dal telefono, "
                                       "non da qui."},
-            "installable": False,
+            "installed": True, "status": "installed", "repo": None,
+            "installable": False, "install_missing": False,
             "note": ("Aggiornamento disponibile sul telefono: apri l'app "
                      "Habix Home." if outdated else
                      "Telefoni abbinati aggiornati o versione non nota."),
@@ -492,12 +518,14 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "compatibility": {"status": "ignota",
                               "note": "Versione app non leggibile: "
                                       "Habix Confirm non risponde."},
-            "installable": False,
+            "installed": False, "status": "unknown", "repo": None,
+            "installable": False, "install_missing": False,
             "note": "Versione non nota.",
         })
     order = {"habix": 0, "app": 1}
     rows.sort(key=lambda r: (order.get(r["kind"], 9),
                              not r["update_available"],
+                             not r.get("install_missing"),
                              str(r["name"]).lower()))
     return {
         "ha_version": ha_version,
@@ -505,6 +533,7 @@ def aggregate_updates(update_states: list[dict[str, Any]],
         "counts": {
             "available": sum(1 for r in rows if r["update_available"]),
             "installable": sum(1 for r in rows if r["installable"]),
+            "missing": sum(1 for r in rows if r.get("install_missing")),
             "total": len(rows),
         },
     }

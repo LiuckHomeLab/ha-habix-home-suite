@@ -277,3 +277,46 @@ def test_updates_panel_only_suite_and_compact_when_current():
     current = js.split("if (!r.update_available) {", 1)[1].split("return `", 1)[0]
     assert "compatibilità" not in current
     assert "Novità della release" not in current
+
+
+def test_aggregate_updates_missing_suite_apps_installable():
+    from jarvis_setup.backup_updates import find_marketplace_repository
+
+    result = aggregate_updates([], HABIX_INTEGRATIONS, {
+        "smart_basket": {"installed": True, "version": "0.2.4"},
+    }, None, "2026.12.3")
+    rows = {r["domain"]: r for r in result["rows"] if r["kind"] == "habix"}
+    assert rows["smart_basket"]["status"] == "installed"
+    assert rows["smart_basket"]["install_missing"] is False
+    assert rows["key_vault"]["status"] == "missing"
+    assert rows["key_vault"]["installed_version"] is None
+    assert rows["key_vault"]["install_missing"] is True
+    assert rows["key_vault"]["repo"] == "LiuckHomeLab/ha-key-vault"
+    assert result["counts"]["missing"] == len(HABIX_INTEGRATIONS) - 1
+    assert all(r["repo"] for r in rows.values())
+    # App telefono mai installabile da HA.
+    app = [r for r in result["rows"] if r["kind"] == "app"][0]
+    assert app["install_missing"] is False
+
+    repos = [{"id": 42, "full_name": "LiuckHomeLab/ha-key-vault"},
+             {"id": 7, "full_name": "altro/repo"}]
+    assert find_marketplace_repository(
+        repos, "liuckhomelab/HA-KEY-VAULT")["id"] == 42
+    assert find_marketplace_repository(repos, "LiuckHomeLab/assente") is None
+    with pytest.raises(ValueError, match="Più voci Marketplace"):
+        find_marketplace_repository(repos + [dict(repos[0], id=43)],
+                                    "LiuckHomeLab/ha-key-vault")
+
+
+def test_guided_setup_hidden_but_code_kept_and_missing_install_ui():
+    js = PANEL.read_text(encoding="utf-8")
+    assert "const GUIDED_SETUP_VISIBLE = false" in js
+    assert '${GUIDED_SETUP_VISIBLE ? `<button class="setupBtn" id="toSetup">' in js
+    assert 'if (!GUIDED_SETUP_VISIBLE && this._view === "setup")' in js
+    # Codice wizard conservato, riattivabile con la costante.
+    assert "🪄 Setup guidato" in js
+    assert "Non installata" in js
+    assert "Conferma installazione" in js
+    assert "jarvis_setup/updates/install_missing" in js
+    assert "confirm: true" in js
+    assert "habix-home-suite-panel-0-5-3" in js
