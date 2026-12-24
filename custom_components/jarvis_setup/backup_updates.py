@@ -397,6 +397,46 @@ def find_marketplace_repository(repositories: Any,
     return matches[0] if matches else None
 
 
+def marketplace_refresh_targets(
+        repositories: Any,
+        catalog: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Repository Marketplace della suite da ricontrollare.
+
+    Il Centro aggiornamenti non deve fidarsi solo della cache delle
+    entità ``update``: una release appena pubblicata compare solo
+    dopo il refresh del repository. Qui si selezionano esclusivamente
+    i repository del catalogo Habix, una volta sola e in ordine di
+    catalogo; duplicati Marketplace restano un errore dichiarato.
+    """
+    targets: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for meta in catalog or []:
+        repo_name = str(meta.get("repo") or "").strip()
+        if not repo_name or repo_name.lower() in seen:
+            continue
+        seen.add(repo_name.lower())
+        repo = find_marketplace_repository(repositories, repo_name)
+        if repo is not None:
+            targets.append({"domain": str(meta.get("domain") or ""),
+                            "name": str(meta.get("name") or repo_name),
+                            "repo": repo_name,
+                            "repository_id": str(repo["id"])})
+    return targets
+
+
+def _app_device_label(device: dict[str, Any]) -> str:
+    """Etichetta telefono leggibile, senza modello grezzo né «?»."""
+    name = str(device.get("name") or "").strip()
+    # Molti telefoni si abbinano col solo codice modello Android
+    # (es. 23090RA98G): in quel caso il proprietario è più chiaro.
+    if not name or re.fullmatch(r"[A-Za-z0-9]{6,}", name):
+        owner = str(device.get("user_name") or "").strip()
+        name = f"Telefono di {owner}" if owner else "Telefono"
+    version = str(device.get("app_version") or "").strip()
+    return f"{name} · v{version}" if version else \
+        f"{name} · versione non nota"
+
+
 def aggregate_updates(update_states: list[dict[str, Any]],
                       habix_catalog: list[dict[str, Any]],
                       detection: dict[str, Any],
@@ -491,8 +531,7 @@ def aggregate_updates(update_states: list[dict[str, Any]],
             "id": "habix_home_app", "kind": "app", "domain": "habix_confirm",
             "name": "App Habix Home", "entity_id": None,
             "installed_version": ", ".join(
-                f"{d.get('name') or 'Telefono'} {d.get('app_version') or '?'}"
-                for d in devices) or None,
+                _app_device_label(d) for d in devices) or None,
             "latest_version": app_info["available_version"],
             "update_available": bool(outdated),
             "in_progress": False, "release_summary": "",

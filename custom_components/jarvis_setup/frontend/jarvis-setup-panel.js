@@ -1,4 +1,4 @@
-// Habix Home Suite v0.5.4 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.5.5 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -1344,13 +1344,17 @@ class HabixHomeSuitePanel extends HTMLElement {
     this._view = "updates";
     this._up = this._up || { data: null, selected: new Set(), confirm: false,
       restartConfirm: false, error: "", busy: false, result: null,
-      installResults: null, pendingMissing: null, busyMissing: null };
+      installResults: null, pendingMissing: null, busyMissing: null,
+      checking: false };
+    // Ogni apertura ricontrolla: il backend aggiorna la cache
+    // Marketplace dei repository Habix (con throttle), altrimenti
+    // una release appena pubblicata resta invisibile.
+    this._up.checking = true; this._up.error = "";
     this._render();
-    if (!this._up.data) {
-      try { this._up.data = await this._ws("jarvis_setup/updates/get"); }
-      catch (e) { this._up.error = String(e.message || e); }
-      this._render();
-    }
+    try { this._up.data = await this._ws("jarvis_setup/updates/get"); }
+    catch (e) { this._up.error = String(e.message || e); }
+    this._up.checking = false;
+    this._render();
   }
   async _installUpdates() {
     const up = this._up;
@@ -1445,7 +1449,7 @@ class HabixHomeSuitePanel extends HTMLElement {
         </span></div>`;
     };
     const list = !data
-      ? `<div class="bcard bwide">Lettura aggiornamenti in corso…</div>`
+      ? `<div class="bcard bwide">Controllo aggiornamenti in corso…</div>`
       : `<div class="bcard bwide"><h2>🧩 App della suite</h2>${rows.map(row).join("")}</div>`;
     const results = up.installResults?.length ? `
       <div class="bcard bwide"><h2>Esito installazione</h2>
@@ -1455,7 +1459,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       <div class="bcard bwide"><h2>Installa gli aggiornamenti scelti</h2>
         <p class="bdesc">${up.selected?.size || 0} voci scelte.
         <button class="bghost" id="upSelectAll">Seleziona tutti</button>
-        <button class="bghost" id="upRefresh">↻ Rileggi</button></p>
+        <button class="bghost" id="upRefresh" ${up.checking ? "disabled" : ""}>${up.checking ? "Controllo…" : "↻ Controlla aggiornamenti"}</button></p>
         <label class="brow"><input type="checkbox" id="upConfirm" ${up.confirm ? "checked" : ""}>
           <span><b>Confermo: installa ora gli aggiornamenti scelti</b>
           <small>Il riavvio, se serve, lo decidi dopo col pulsante separato.</small></span></label>
@@ -1481,8 +1485,8 @@ class HabixHomeSuitePanel extends HTMLElement {
           ? [data.counts.available ? data.counts.available + " aggiornamenti disponibili" : "",
              data.counts.missing ? data.counts.missing + " app non installate" : ""]
               .filter(Boolean).join(" · ") + ". Scegli tu cosa installare."
-          : "Tutto aggiornato."}
-        ${installable.length ? "" : `<button class="bghost" id="upRefresh" style="padding:7px 12px;margin-left:8px">↻ Rileggi</button>`}</p>
+          : up.checking ? "Controllo aggiornamenti in corso…" : "Tutto aggiornato."}
+        ${installable.length ? "" : `<button class="bghost" id="upRefresh" style="padding:7px 12px;margin-left:8px" ${up.checking ? "disabled" : ""}>${up.checking ? "Controllo…" : "↻ Controlla aggiornamenti"}</button>`}</p>
       <section class="bgrid">${list}${results}${installCard}${restartCard}
       </section></main>`;
     this._bindSectionHead();
@@ -1505,9 +1509,12 @@ class HabixHomeSuitePanel extends HTMLElement {
     };
     this.shadowRoot.querySelectorAll("#upRefresh").forEach(btn =>
       btn.onclick = async () => {
-        up.data = null; up.error = ""; this._render();
-        try { up.data = await this._ws("jarvis_setup/updates/get"); }
-        catch (e) { up.error = String(e.message || e); }
+        up.checking = true; up.error = ""; this._render();
+        try {
+          up.data = await this._ws("jarvis_setup/updates/get",
+            { force_refresh: true });
+        } catch (e) { up.error = String(e.message || e); }
+        up.checking = false;
         this._render();
       });
     if (q("#upConfirm")) q("#upConfirm").onchange = e => {
@@ -1830,11 +1837,12 @@ HabixHomeSuitePanel.prototype._render = function () {
     this.shadowRoot.innerHTML = `<div style="font-family:system-ui,sans-serif;background:#101112;color:#F5F5F5;min-height:100%;padding:24px"><h2>Habix Home Suite</h2><p style="color:#F87171">⚠️ Errore caricamento pannello: ${String(e?.message || e).replace(/[<>&"]/g, "")}</p><p>Chiudi e riapri il pannello; se resta, segnala questo messaggio.</p></div>`;
   }
 };
-const PANEL_TAG = "habix-home-suite-panel-0-5-4";
+const PANEL_TAG = "habix-home-suite-panel-0-5-5";
 // Alias versioni recenti: se Companion ha in sessione la registrazione
 // pannello precedente ma scarica questo JS, il vecchio tag deve comunque
 // istanziare il pannello nuovo (altrimenti elemento ignoto = nero).
-for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-3",
+for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-4",
+    "habix-home-suite-panel-0-5-3",
     "habix-home-suite-panel-0-5-2",
     "habix-home-suite-panel-0-5-1",
     "habix-home-suite-panel-0-5-0",

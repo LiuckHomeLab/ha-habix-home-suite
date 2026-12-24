@@ -209,6 +209,37 @@ def test_aggregate_updates_app_unknown_declared():
     assert "non nota" in app["note"]
 
 
+def test_marketplace_refresh_targets_only_suite_catalog():
+    from jarvis_setup.backup_updates import marketplace_refresh_targets
+
+    repos = [
+        {"id": 1492469197,
+         "full_name": "LiuckHomeLab/ha-waste-collection-calendar"},
+        {"id": 42, "full_name": "altro/repo"},
+        {"id": 43, "full_name": "LiuckHomeLab/ha-smart-basket"},
+    ]
+    targets = marketplace_refresh_targets(repos, HABIX_INTEGRATIONS)
+    assert [t["repository_id"] for t in targets] == ["43", "1492469197"]
+    assert [t["domain"] for t in targets] == [
+        "smart_basket", "serit_rifiuti"]
+
+
+def test_app_device_label_model_and_unknown_version():
+    app = {"available_version": "0.4.2", "devices": [
+        {"name": "23090RA98G", "user_name": "Luca", "app_version": None},
+        {"name": "Telefono Giulia", "user_name": "Giulia",
+         "app_version": "0.4.1"},
+    ]}
+    result = aggregate_updates([], HABIX_INTEGRATIONS, {}, app,
+                               "2026.12.3")
+    row = [r for r in result["rows"] if r["id"] == "habix_home_app"][0]
+    assert row["installed_version"] == (
+        "Telefono di Luca · versione non nota, "
+        "Telefono Giulia · v0.4.1")
+    assert "23090RA98G" not in row["installed_version"]
+    assert "?" not in row["installed_version"]
+
+
 def test_catalog_includes_confirm_and_shortcuts_once():
     domains = [i["domain"] for i in HABIX_INTEGRATIONS]
     assert domains.count("habix_confirm") == 1
@@ -277,6 +308,11 @@ def test_updates_panel_only_suite_and_compact_when_current():
     current = js.split("if (!r.update_available) {", 1)[1].split("return `", 1)[0]
     assert "compatibilità" not in current
     assert "Novità della release" not in current
+    # Apertura Centro aggiornamenti ricontrolla Marketplace; pulsante
+    # forza il controllo oltre il throttle backend.
+    assert "Controlla aggiornamenti" in js
+    assert "force_refresh: true" in js
+    assert "this._up.checking = true" in js
 
 
 def test_aggregate_updates_missing_suite_apps_installable():

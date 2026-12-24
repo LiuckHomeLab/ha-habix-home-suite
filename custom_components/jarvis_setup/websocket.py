@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -460,9 +461,82 @@ async def _restore_sections(hass: HomeAssistant, connection,
     return {"results": results}
 
 
-async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
-    from .backup_updates import aggregate_updates
+_UPDATES_REFRESH_SECONDS = 300
 
+
+async def _refresh_suite_marketplace(
+        hass: HomeAssistant, connection,
+        catalog: list[dict[str, Any]],
+        force: bool = False) -> dict[str, Any]:
+    """Ricontrolla i repository Habix prima di leggere gli update.
+
+    Le entità ``update`` riflettono la cache Marketplace: senza questo
+    refresh una release appena pubblicata resta invisibile nel Centro
+    aggiornamenti finché Marketplace non ricontrolla da solo. Solo
+    repository della suite, in parallelo limitato, errori dichiarati
+    ma non bloccanti; throttle di 5 minuti salvo controllo forzato.
+    """
+    from .backup_updates import marketplace_refresh_targets
+
+    state = hass.data.setdefault(DOMAIN, {})
+    lock = state.setdefault("updates_refresh_lock", asyncio.Lock())
+    async with lock:
+        now = time.monotonic()
+        last = float(state.get("updates_refresh_at") or 0)
+        if not force and last and now - last < _UPDATES_REFRESH_SECONDS:
+            return {"attempted": 0, "refreshed": 0, "failed": 0,
+                    "throttled": True}
+        # Segna il tentativo subito: aperture ravvicinate del pannello
+        # non devono martellare GitHub anche se un refresh fallisce.
+        state["updates_refresh_at"] = now
+        res = await _ws_call(hass, connection,
+                             "marketplace/repositories/list", {},
+                             timeout=30)
+        repositories = (res or {}).get("result") \
+            if isinstance(res, dict) else None
+        if not isinstance(repositories, list):
+            _LOGGER.debug("Elenco Marketplace non leggibile: %s", res)
+            return {"attempted": 0, "refreshed": 0, "failed": 1,
+                    "throttled": False}
+        try:
+            targets = marketplace_refresh_targets(repositories, catalog)
+        except ValueError as err:
+            _LOGGER.warning("Refresh aggiornamenti Habix: %s", err)
+            return {"attempted": 0, "refreshed": 0, "failed": 1,
+                    "throttled": False}
+        semaphore = asyncio.Semaphore(4)
+
+        async def refresh_one(target: dict[str, str]) -> bool:
+            async with semaphore:
+                result = await _ws_call(
+                    hass, connection, "marketplace/repository/refresh",
+                    {"repository": target["repository_id"]}, timeout=30)
+            ok = isinstance(result, dict) and "error" not in result
+            if not ok:
+                _LOGGER.debug("Refresh Marketplace %s non riuscito: %s",
+                              target["repo"], result)
+            return ok
+
+        outcomes = await asyncio.gather(
+            *(refresh_one(t) for t in targets), return_exceptions=True)
+        refreshed = sum(1 for outcome in outcomes if outcome is True)
+        return {"attempted": len(targets), "refreshed": refreshed,
+                "failed": len(targets) - refreshed, "throttled": False}
+
+
+async def _updates_payload(hass: HomeAssistant, connection,
+                           refresh: bool = False,
+                           force_refresh: bool = False) -> dict[str, Any]:
+    from .backup_updates import aggregate_updates
+    from .const import VERSION as SUITE_VERSION
+    from .logic import HABIX_INTEGRATIONS as _catalog
+
+    catalog = [{"domain": "jarvis_setup", "name": "Habix Home Suite",
+                "repo": "LiuckHomeLab/ha-habix-home-suite"}, *_catalog]
+    refresh_info = None
+    if refresh or force_refresh:
+        refresh_info = await _refresh_suite_marketplace(
+            hass, connection, catalog, force=force_refresh)
     platform: dict[str, tuple[str | None, str | None]] = {}
     try:
         from homeassistant.helpers import entity_registry as er
@@ -479,10 +553,6 @@ async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
                        "platform": plat, "device_id": device_id,
                        "attributes": dict(state.attributes)})
     detection = dict((await _detection(hass))["integrations"])
-    from .const import VERSION as SUITE_VERSION
-    from .logic import HABIX_INTEGRATIONS as _catalog
-    catalog = [{"domain": "jarvis_setup", "name": "Habix Home Suite",
-                "repo": "LiuckHomeLab/ha-habix-home-suite"}, *_catalog]
     detection["jarvis_setup"] = {"installed": True,
                                  "version": SUITE_VERSION}
     app_info = None
@@ -492,12 +562,20 @@ async def _updates_payload(hass: HomeAssistant, connection) -> dict[str, Any]:
         app_info = {
             "available_version": result.get("app_version"),
             "apk_url": result.get("apk_url"),
-            "devices": [{"name": d.get("device_name") or d.get("name"),
-                         "app_version": d.get("app_version")}
-                        for d in result.get("devices") or []],
+            "devices": [{
+                "name": d.get("device_name") or d.get("name"),
+                "user_name": result.get("user_name"),
+                # Habix Confirm espone la versione dichiarata
+                # all'abbinamento dentro auth_capabilities.
+                "app_version": d.get("app_version") or
+                (d.get("auth_capabilities") or {}).get("app_version"),
+            } for d in result.get("devices") or []],
         }
-    return aggregate_updates(states, catalog, detection,
-                             app_info, HA_VERSION)
+    payload = aggregate_updates(states, catalog, detection,
+                                app_info, HA_VERSION)
+    if refresh_info is not None:
+        payload["refresh"] = refresh_info
+    return payload
 
 
 
@@ -1316,11 +1394,15 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "invalid", str(err))
 
     @websocket_api.require_admin
-    @websocket_api.websocket_command({vol.Required("type"): "jarvis_setup/updates/get"})
+    @websocket_api.websocket_command({
+        vol.Required("type"): "jarvis_setup/updates/get",
+        vol.Optional("force_refresh", default=False): bool,
+    })
     @websocket_api.async_response
     async def ws_updates_get(hass, connection, msg):
-        connection.send_result(msg["id"],
-                               await _updates_payload(hass, connection))
+        connection.send_result(msg["id"], await _updates_payload(
+            hass, connection, refresh=True,
+            force_refresh=bool(msg.get("force_refresh"))))
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({
