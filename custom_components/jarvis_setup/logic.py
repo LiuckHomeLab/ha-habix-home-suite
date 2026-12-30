@@ -54,9 +54,10 @@ MODULES: dict[str, dict[str, Any]] = {
     "energia": {
         "name": "Energia",
         "icon": "mdi:flash",
-        "description": "Indici Energia: PUN/PSV, confronto tariffa fissa/indicizzata e costo avvio elettrodomestici.",
+        "description": "Indici Energia e Habix Insights: PUN/PSV, confronto tariffa fissa/indicizzata, analisi clima e costo avvio elettrodomestici.",
         "integrations": [
             {"domain": "indici_energia", "name": "Indici Energia", "repo": "LiuckHomeLab/ha-indici-energia", "published": True},
+            {"domain": "habix_insights", "name": "Habix Insights", "repo": "LiuckHomeLab/ha-habix-insights", "published": True},
         ],
         "dashboards": [],
         "automations": [],
@@ -202,6 +203,10 @@ HABIX_INTEGRATIONS: list[dict[str, Any]] = [
     {"domain": "indici_energia", "repo": "LiuckHomeLab/ha-indici-energia", "name": "Indici Energia", "category": "energia",
      "icon": "📈", "subtitle": "Tariffe", "requires_config": True, "config_page": "indici",
      "description": "Confronto tariffa fissa e indicizzata, PUN e PSV."},
+    {"domain": "habix_insights", "repo": "LiuckHomeLab/ha-habix-insights", "name": "Habix Insights",
+     "category": "energia", "icon": "📊", "subtitle": "Analisi clima e prezzi",
+     "requires_config": True, "config_page": "insights",
+     "description": "Analisi riscaldamento e pompe di calore, tariffe luce e gas e proposte di cambio offerta."},
     {"domain": "appliance_monitor", "repo": "LiuckHomeLab/ha-appliance-monitor", "name": "Appliance Monitor",
      "category": "energia", "icon": "🧺", "subtitle": "Elettrodomestici",
      "requires_config": True, "config_page": "appliance",

@@ -3,8 +3,11 @@
 Schema dichiarativo condiviso dal pannello: ogni campo dichiara tipo,
 default e limiti; la validazione è lato server e il salvataggio scrive
 solo le chiavi mostrate (con le eccezioni documentate per Water, che
-salva la copia completa come il suo options flow, e Appliance, dove i
-facoltativi svuotati diventano None esplicito).
+salva la copia completa come il suo options flow, Appliance, dove i
+facoltativi svuotati diventano None esplicito, e Insights, dove i
+facoltativi Energia svuotati diventano None esplicito come in Indici
+Energia e le sorgenti Clima svuotate restano "" come nel suo flusso
+nativo).
 
 Segreti: codice allarme e password Caleffi non entrano mai in view,
 schema o valori salvati da qui.
@@ -13,6 +16,7 @@ schema o valori salvati da qui.
 from __future__ import annotations
 
 import copy
+import datetime
 import math
 import re
 from typing import Any
@@ -28,6 +32,8 @@ PAGES = {
               "icon": "🌱", "subtitle": "Habix Home Suite · Giardino e acqua"},
     "appliance": {"domain": "appliance_monitor", "name": "Appliance Monitor",
                   "icon": "🧺", "subtitle": "Habix Home Suite · Elettrodomestici"},
+    "insights": {"domain": "habix_insights", "name": "Habix Insights",
+                 "icon": "📊", "subtitle": "Habix Home Suite · Energia e clima"},
 }
 
 _ENTITY_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
@@ -49,16 +55,22 @@ def _num(key, label, default, lo, hi, unit="", step=1, desc="", integer=False,
               step=step, integer=integer, optional=optional)
 
 
-def _ent(key, label, domains, desc="", optional=True):
+def _ent(key, label, domains, desc="", optional=True, searchable=False):
     if isinstance(domains, str):
         domains = [domains]
-    return _f(key, label, "entity", "", desc, domains=domains, optional=optional)
+    return _f(key, label, "entity", "", desc, domains=domains,
+              optional=optional, searchable=searchable)
 
 
-def _ents(key, label, domains, desc=""):
+def _ents(key, label, domains, desc="", searchable=False):
     if isinstance(domains, str):
         domains = [domains]
-    return _f(key, label, "entities", [], desc, domains=domains, optional=True)
+    return _f(key, label, "entities", [], desc, domains=domains,
+              optional=True, searchable=searchable)
+
+
+def _date(key, label, desc=""):
+    return _f(key, label, "date", "", desc, optional=True)
 
 
 def _sel(key, label, options, default, desc=""):
@@ -66,8 +78,10 @@ def _sel(key, label, options, default, desc=""):
               options=[{"value": v, "label": l} for v, l in options])
 
 
-def _notify(key="notify_service", label="Chi avvisare", desc=""):
-    return _f(key, label, "notify", "", desc, optional=True)
+def _notify(key="notify_service", label="Chi avvisare", desc="",
+            searchable=False):
+    return _f(key, label, "notify", "", desc, optional=True,
+              searchable=searchable)
 
 
 def _section(title, icon, desc, fields):
@@ -518,6 +532,214 @@ def _appliance_schema(kind):
     ]
 
 
+# Chiavi opzioni Habix Insights: modulo Clima (contratto integrazione)
+# e modulo Energia/Prezzi (nomi Indici Energia verbatim, migrazione
+# 0.2.0). La pagina mostra tutte queste chiavi; il salvataggio
+# preserva ogni altra chiave presente nelle opzioni.
+INSIGHTS_CLIMATE_KEYS = (
+    "climate_zones", "boiler_sensor", "heat_pumps", "outdoor_entity",
+    "pump_power_w", "pump_power_sensor", "pump_energy_sensor",
+    "electricity_price_eur_kwh", "gas_price_eur_smc",
+    "electricity_price_entity", "gas_price_entity", "sample_interval_min",
+)
+INSIGHTS_ENERGY_KEYS = (
+    "prezzo_luce", "quota_luce", "quota_indicizzata_luce",
+    "consumo_luce_kwh", "spread_luce", "prezzo_gas", "quota_gas",
+    "quota_indicizzata_gas", "consumo_gas_smc", "spread_gas",
+    "scadenza_tariffa_luce", "scadenza_tariffa_gas",
+    "consumo_luce_entity", "consumo_gas_entity",
+    "anticipo_scadenza_giorni", "notify_service", "tipo_tariffa_luce",
+    "tipo_tariffa_gas", "scadenza_alternativa_luce",
+    "scadenza_alternativa_gas", "comune", "cap",
+    "consumo_annuo_luce_kwh", "consumo_annuo_gas_smc",
+    "proposte_arera_attive", "tipo_proposte",
+    "soglia_risparmio_proposte_eur", "penale_recesso_luce_eur",
+    "penale_recesso_gas_eur", "potenza_avvio_w", "durata_avvio_minuti",
+    "ore_confronto_avvio", "billy_entity", "months",
+)
+# Facoltativi Energia svuotati = None esplicito nelle opzioni (contratto
+# Indici: così non risorgono dai dati iniziali). Le sorgenti Clima
+# svuotate restano "" come nel flusso nativo Insights.
+INSIGHTS_NONE_KEYS = frozenset({
+    "tipo_tariffa_luce", "tipo_tariffa_gas", "scadenza_tariffa_luce",
+    "scadenza_tariffa_gas", "scadenza_alternativa_luce",
+    "scadenza_alternativa_gas", "consumo_luce_entity",
+    "consumo_gas_entity", "notify_service", "comune", "cap",
+    "billy_entity",
+})
+
+
+def _insights_tariffa(p):
+    luce = p == "luce"
+    unit = "€/kWh" if luce else "€/Smc"
+    index = "PUN" if luce else "PSV"
+    return [
+        _sel(f"tipo_tariffa_{p}", "Tipo di tariffa attuale",
+             [("", "Automatico"), ("fissa", "Fissa"),
+              ("indicizzata", "Indicizzata")], "",
+             "«Automatico» lo deduce solo se è inequivocabile dai dati qui sotto."),
+        _num(f"prezzo_{p}", "Prezzo fisso", None, 0, 2 if luce else 5,
+             unit, step=0.0001, optional=True,
+             desc="Attuale se la tua tariffa è fissa; offerta da valutare "
+                  "se sei indicizzato. Vuoto = confronto non disponibile."),
+        _num(f"quota_{p}", "Quota fissa della tariffa fissa", None, 0, 100,
+             "€/mese", step=0.01, optional=True,
+             desc="La parte che paghi ogni mese, consumi o no."),
+        _num(f"spread_{p}", "Spread indicizzato", None, 0, 1, unit,
+             step=0.0001, optional=True,
+             desc=f"Quanto si aggiunge al {index}: attuale se sei "
+                  "indicizzato, alternativo se sei fisso."),
+        _num(f"quota_indicizzata_{p}",
+             "Quota fissa della tariffa indicizzata", None, 0, 100,
+             "€/mese", step=0.01, optional=True,
+             desc="Vuoto = uguale alla quota della fissa."),
+        _date(f"scadenza_tariffa_{p}", "Scadenza tariffa attuale",
+              "Vuoto = nessun promemoria di scadenza."),
+        _date(f"scadenza_alternativa_{p}", "Scadenza alternativa da valutare",
+              "Facoltativa: fine validità dell'offerta alternativa."),
+        _ent(f"consumo_{p}_entity", "Sensore del consumo mensile", "sensor",
+             f"Se hai un sensore con i {'kWh' if luce else 'Smc'} del mese, "
+             "usiamo quello vero.", searchable=True),
+        _num(f"consumo_{p}_{'kwh' if luce else 'smc'}",
+             "Oppure consumo tipico mensile", None, 0,
+             10000 if luce else 5000,
+             "kWh/mese" if luce else "Smc/mese", step=1, optional=True,
+             desc="Usato se non c'è il sensore. Vuoto = solo differenza "
+                  "di prezzo, senza stima in euro."),
+        _num(f"consumo_annuo_{p}_{'kwh' if luce else 'smc'}",
+             "Consumo annuo per le proposte", None, 0,
+             100000 if luce else 50000,
+             "kWh/anno" if luce else "Smc/anno", step=1, optional=True,
+             desc="Vuoto = consumo mensile × 12."),
+    ]
+
+
+def _insights_schema():
+    return [
+        _section("Sorgenti Clima", "🌡️",
+                 "Le sorgenti che l'analisi segue: scegli tu zone, caldaia, "
+                 "pompe di calore e meteo. Niente viene assunto in silenzio: "
+                 "senza una sorgente, quel dato resta dichiarato mancante.", [
+                     _ents("climate_zones", "Zone riscaldamento", "climate",
+                           "Le zone con termosifoni da seguire.",
+                           searchable=True),
+                     _ent("boiler_sensor", "Sensore richiesta caldaia",
+                          "binary_sensor",
+                          "Dice quando la casa chiede calore alla caldaia. "
+                          "Le ore caldaia sono ore di richiesta stimata, "
+                          "non fiamma reale.", searchable=True),
+                     _ents("heat_pumps", "Pompe di calore / climatizzatori",
+                           "climate", searchable=True),
+                     _ent("outdoor_entity", "Meteo / temperatura esterna",
+                          ["weather", "sensor"], searchable=True),
+                     _ent("pump_power_sensor", "Potenza pompe (sensore)",
+                          "sensor",
+                          "Facoltativo: con il sensore reale il consumo "
+                          "pompe non è più una stima.", searchable=True),
+                     _ent("pump_energy_sensor", "Energia pompe (sensore)",
+                          "sensor", "Facoltativo.", searchable=True),
+                     _num("pump_power_w", "Potenza tipica pompe", 1200, 0,
+                          10000, "W", step=10,
+                          desc="Usata per stimare il consumo finché non "
+                               "c'è un sensore energia reale."),
+                     _num("sample_interval_min", "Campiona ogni", 1, 1, 30,
+                          "minuti", integer=True),
+                 ]),
+        _section("Energia e prezzi", "💶",
+                 "Prezzi per stimare i costi dell'analisi. Puoi indicarli "
+                 "a mano oppure farli leggere da un sensore: il sensore, "
+                 "se c'è, vince sul valore a mano.", [
+                     _num("electricity_price_eur_kwh", "Prezzo luce",
+                          None, 0, 5, "€/kWh", step=0.001, optional=True),
+                     _ent("electricity_price_entity",
+                          "Sensore prezzo luce", "sensor", searchable=True),
+                     _num("gas_price_eur_smc", "Prezzo gas", None, 0, 10,
+                          "€/Smc", step=0.001, optional=True),
+                     _ent("gas_price_entity", "Sensore prezzo gas", "sensor",
+                          searchable=True),
+                 ]),
+        _section("Luce — la tua tariffa", "💡",
+                 "Dichiara la tariffa attuale e l'alternativa dell'altro "
+                 "tipo da valutare. I dati li trovi in bolletta, nella "
+                 "parte «spesa per la materia energia». Tutti i campi "
+                 "sono facoltativi: vuoto = quel confronto non viene "
+                 "mostrato.", _insights_tariffa("luce")),
+        _section("Gas — la tua tariffa", "🔥",
+                 "Come per la luce, con i dati della bolletta gas "
+                 "(«spesa per la materia gas»).", _insights_tariffa("gas")),
+        _section("Proposte cambio offerta", "🔀",
+                 "Migliori alternative dagli Open Data del Portale Offerte "
+                 "ARERA, ordinate per costo totale annuo, non per prezzo "
+                 "unitario.", [
+                     _f("proposte_arera_attive", "Proposte attive", "bool",
+                        True),
+                     _f("comune", "Comune della fornitura", "text", "",
+                        "Serve per escludere offerte non attivabili da te. "
+                        "Vuoto = proposte non disponibili.", optional=True),
+                     _f("cap", "CAP", "text", "",
+                        "Facoltativo, aiuta il filtro territoriale.",
+                        optional=True),
+                     _sel("tipo_proposte", "Tipi di proposta",
+                          [("tutte", "Tutte"), ("fisse", "Solo fisse"),
+                           ("indicizzate", "Solo indicizzate")], "tutte"),
+                     _num("soglia_risparmio_proposte_eur",
+                          "Avvisa solo se risparmi almeno", None, 0, 10000,
+                          "€/anno", step=1, optional=True,
+                          desc="Risparmio primo anno stimato, penale "
+                               "attuale inclusa se inserita."),
+                     _num("penale_recesso_luce_eur",
+                          "Penale recesso contratto luce attuale", None, 0,
+                          10000, "€", step=1, optional=True,
+                          desc="Vuoto = non inclusa; 0 = nessuna penale."),
+                     _num("penale_recesso_gas_eur",
+                          "Penale recesso contratto gas attuale", None, 0,
+                          10000, "€", step=1, optional=True,
+                          desc="Di regola nessuna per il gas. Vuoto = non "
+                               "inclusa; 0 = nessuna penale."),
+                 ]),
+        _section("Avvisi e scadenze", "🔔",
+                 "Avvisi senza ripetizioni: quando l'alternativa o una "
+                 "proposta inizia a convenire, e quando una tariffa sta "
+                 "per scadere.", [
+                     _notify(desc="«Nessuno» = nessun avviso, i dati "
+                                  "restano solo da consultare.",
+                             searchable=True),
+                     _num("anticipo_scadenza_giorni",
+                          "Avvisa della scadenza con questo anticipo", 30,
+                          1, 365, "giorni", integer=True,
+                          desc="Vale per luce e gas. L'avviso parte una "
+                               "sola volta."),
+                 ]),
+        _section("Costo di avvio elettrodomestico", "🧺",
+                 "Quanto costa far partire ora un elettrodomestico "
+                 "rispetto alle ore successive. Con tariffa fissa il "
+                 "risparmio è zero, perché il prezzo non cambia con "
+                 "l'ora.", [
+                     _num("potenza_avvio_w", "Potenza media del ciclo",
+                          None, 0, 20000, "W", step=10, optional=True,
+                          desc="Vuoto = costo di avvio non disponibile."),
+                     _num("durata_avvio_minuti", "Durata del ciclo", None,
+                          0, 1440, "minuti", step=1, optional=True,
+                          desc="Vuoto = costo di avvio non disponibile."),
+                     _num("ore_confronto_avvio",
+                          "Confronta l'avvio nelle prossime", 24, 1, 48,
+                          "ore", integer=True),
+                 ]),
+        _section("Storico e bollette", "📈",
+                 "Quanti mesi di andamento tenere in vista. I prezzi di "
+                 "mercato arrivano dalle fonti ufficiali: PUN dal GME "
+                 "per la luce, PSV da ARERA per il gas.", [
+                     _sel("months", "Mesi di storico",
+                          [(12, "12 mesi"), (24, "24 mesi"),
+                           (36, "36 mesi")], 24),
+                     _ent("billy_entity", "Sensore bollette (Billy)",
+                          "sensor",
+                          "Facoltativo: collega i costi veri delle "
+                          "bollette, se lo hai.", searchable=True),
+                 ]),
+    ]
+
+
 def schema_for(page, kind=None):
     if page == "smart_basket":
         return _smart_schema()
@@ -529,6 +751,8 @@ def schema_for(page, kind=None):
         return _water_schema()
     if page == "appliance":
         return _appliance_schema(kind or "appliance")
+    if page == "insights":
+        return _insights_schema()
     raise KeyError(page)
 
 
@@ -589,8 +813,40 @@ def view(page, data, options, seed=None, kind=None, admin_ids=None):
         if not present or value is None:
             value = copy.deepcopy(field.get("default"))
             if value is None:
-                value = "" if field["kind"] in ("text", "entity", "notify", "time") else None
+                value = "" if field["kind"] in (
+                    "text", "entity", "notify", "time", "date") else None
         _set(out, field["key"], copy.deepcopy(value))
+    if page == "insights":
+        # Normalizza valori ereditati (dati iniziali Indici/Insights)
+        # così la pagina mostra sempre valori salvabili.
+        if str(out.get("months")) not in ("12", "24", "36"):
+            out["months"] = 24
+        else:
+            out["months"] = int(out["months"])
+        for key in ("tipo_tariffa_luce", "tipo_tariffa_gas"):
+            if out.get(key) not in ("fissa", "indicizzata"):
+                out[key] = ""
+        if out.get("tipo_proposte") not in ("tutte", "fisse", "indicizzate"):
+            out["tipo_proposte"] = "tutte"
+        out["proposte_arera_attive"] = bool(out.get("proposte_arera_attive"))
+        for key, low, high, default in (
+                ("ore_confronto_avvio", 1, 48, 24),
+                ("anticipo_scadenza_giorni", 1, 365, 30),
+                ("sample_interval_min", 1, 30, 1)):
+            try:
+                out[key] = max(low, min(high, int(out[key])))
+            except (TypeError, ValueError):
+                out[key] = default
+        for key in ("climate_zones", "heat_pumps"):
+            value = out.get(key)
+            out[key] = [v for v in value if isinstance(v, str)] \
+                if isinstance(value, list) else []
+        for key in INSIGHTS_NONE_KEYS | {
+                "boiler_sensor", "outdoor_entity", "pump_power_sensor",
+                "pump_energy_sensor", "electricity_price_entity",
+                "gas_price_entity"}:
+            if not isinstance(out.get(key), str):
+                out[key] = ""
     if page == "water":
         modules = out.get("modules") or {}
         if not modules.get("irrigation") and not modules.get("home_water"):
@@ -637,6 +893,15 @@ def _clean_field(field, value, ctx):
         if not isinstance(value, str) or not _TIME_RE.match(value.strip()):
             return None, f"«{label}» deve essere un orario."
         return value.strip()[:5], None
+    if kind == "date":
+        if value in (None, ""):
+            if field.get("optional"):
+                return "", None
+            return None, f"«{label}» è obbligatoria."
+        try:
+            return datetime.date.fromisoformat(str(value).strip()).isoformat(), None
+        except ValueError:
+            return None, f"«{label}» non è una data valida."
     if kind == "select":
         allowed = [o["value"] for o in field["options"]]
         if value not in allowed:
@@ -822,6 +1087,12 @@ def _cross_validate(page, clean, kind):
             return "Almeno un modulo deve restare acceso."
         if modules.get("irrigation") and not clean.get("zones"):
             return "Aggiungi almeno una zona di irrigazione."
+    if page == "insights":
+        cap = (clean.get("cap") or "").strip()
+        if cap and not re.fullmatch(r"\d{5}", cap):
+            return "CAP: servono 5 cifre."
+        if len((clean.get("comune") or "").strip()) > 80:
+            return "Comune non valido."
     if page == "appliance" and kind in (None, "appliance"):
         sources = ("running_entity", "state_entity", "power_entity",
                    "temperature_entity", "door_entity", "salt_level_entity")
@@ -860,6 +1131,17 @@ def merge(page, data, options, clean, kind=None):
             kind, APPLIANCE_OPTIONAL)
         for key, value in clean.items():
             if value in (None, "", []) and key in optional:
+                options[key] = None
+            else:
+                options[key] = copy.deepcopy(value)
+        return options, {}
+    if page == "insights":
+        # Chiavi mostrate in options, resto preservato. Facoltativi
+        # Energia svuotati = None esplicito (contratto Indici), così
+        # non risorgono dai dati iniziali; sorgenti Clima svuotate
+        # restano "" come nel flusso nativo Insights.
+        for key, value in clean.items():
+            if value == "" and key in INSIGHTS_NONE_KEYS:
                 options[key] = None
             else:
                 options[key] = copy.deepcopy(value)

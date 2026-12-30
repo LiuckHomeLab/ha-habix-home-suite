@@ -1189,6 +1189,19 @@ def async_register_websocket(hass: HomeAssistant) -> None:
             count = sum(1 for e in entries if e["kind"] != "home")
             summary = [f"✓ {count} elettrodomestici seguiti",
                        "Pausa, non arresto"]
+        elif page == "insights":
+            cfg = {**entry.data, **entry.options}
+            zones = len(cfg.get("climate_zones") or [])
+            pumps = len(cfg.get("heat_pumps") or [])
+            summary = [
+                f"✓ {zones} zone · {pumps} pompe di calore"
+                if zones or pumps else
+                "⚠ Nessuna sorgente Clima scelta",
+                "Tariffe luce/gas da completare"
+                if not (cfg.get("prezzo_luce") or cfg.get("spread_luce")
+                        or cfg.get("prezzo_gas") or cfg.get("spread_gas"))
+                else "✓ Tariffe impostate",
+            ]
         return {
             "page": page, "entry_id": entry.entry_id, "title": entry.title,
             "kind": kind, "entries": entries, "summary": summary,
@@ -1210,9 +1223,19 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         async def ws_get(hass, connection, msg, _page=page):
             entry = _suite_entry(_page, msg.get("entry_id"))
             if entry is None:
-                connection.send_error(
-                    msg["id"], "not_found",
-                    f"{SUITE_PAGES[_page]['name']} non configurata.")
+                # Non installata o non ancora configurata: payload
+                # dichiarato, la pagina mostra le azioni coerenti
+                # (installa dal Centro aggiornamenti / configura in
+                # Home Assistant) invece di un errore o un caricamento
+                # infinito.
+                connection.send_result(msg["id"], {
+                    "page": _page, "missing": True, "entry_id": None,
+                    "title": None, "kind": None, "entries": [],
+                    "summary": [], "meta": SUITE_PAGES[_page],
+                    "schema": [], "config": {},
+                    "notify_options": [], "entity_options": {},
+                    "users": [],
+                })
                 return
             connection.send_result(
                 msg["id"], await _suite_payload(_page, entry))

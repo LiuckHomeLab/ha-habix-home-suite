@@ -24,13 +24,18 @@ pagina di configurazione di ciascuna.
 - **Categorie**: Casa quotidiana (Smart Basket, Reminder Hub, Habix
   Shortcuts, Waste Collection Calendar), Sicurezza (Fracarro Defender,
   Key Vault, Habix Confirm), Energia e clima
-  (Caleffi CODE, Indici Energia, Appliance Monitor), Acqua e giardino
+  (Caleffi CODE, Indici Energia, Habix Insights, Appliance Monitor),
+  Acqua e giardino
   (Water & Garden Control), Sistema (Home Doctor, Habix Cards).
 - **Una pagina di configurazione per integrazione**, con salvataggio
   reale nelle opzioni dell'integrazione: spesa, promemoria, rifiuti
   (pannolini ed ecocentro inclusi), allarme, riscaldamento, tariffe,
-  elettrodomestici, irrigazione e salute del sistema. Habix Cards è
-  informativa, senza opzioni generali. Se un'integrazione è installata
+  elettrodomestici, irrigazione, salute del sistema e analisi clima
+  e prezzi (Habix Insights: sorgenti Clima ed Energia/Prezzi, con
+  selettori entità cercabili). Se un'integrazione non è installata o
+  non è ancora configurata, la sua pagina lo dichiara e propone
+  installazione dal Centro aggiornamenti o configurazione in Home
+  Assistant. Habix Cards è informativa, senza opzioni generali. Se un'integrazione è installata
   ma non attiva, il pulsante porta alla sua pagina in Impostazioni.
 - **Ricerca e filtri** (Tutte / Da configurare / A posto /
   Aggiornamenti); su telefono le da-configurare sono in testa.

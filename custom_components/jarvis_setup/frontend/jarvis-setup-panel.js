@@ -1,4 +1,4 @@
-// Habix Home Suite v0.5.5 — configurazione raggruppata (solo amministratori).
+// Habix Home Suite v0.6.0 — configurazione raggruppata (solo amministratori).
 // Contatore per gli id gradiente SVG dei loghi: lo stesso logo può
 // comparire più volte nello stesso rendering (es. card «da configurare»
 // duplicata nella sezione nascosta su desktop) e id duplicati fanno
@@ -79,6 +79,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       key_vault: [["g", 9.5, "M34 16 a18 18 0 1 0 0.1 0"], ["g", 9.5, "M47 47 L79 79"], ["a", 8.5, "M62 62 V77"], ["a", 8.5, "M74 74 V87"]],
       caleffi_code: [["a", 7.5, "M40 29 Q35 21 40 14"], ["a", 7.5, "M60 29 Q55 21 60 14"], ["g", 9.5, "M31 38 H69 A8 8 0 0 1 77 46 V66 A8 8 0 0 1 69 74 H31 A8 8 0 0 1 23 66 V46 A8 8 0 0 1 31 38 Z"], ["f", 7.5, "M38 47 V65"], ["f", 7.5, "M50 47 V65"], ["f", 7.5, "M62 47 V65"], ["g", 9, "M32 74 V84"], ["g", 9, "M68 74 V84"]],
       indici_energia: [["g", 9.5, "M20 64 L37 48 L51 56 L76 30"], ["a", 9, "M62 29 H77 V44"], ["f", 9, "M18 84 H82"]],
+      habix_insights: [["g", 13, "M27 66 V54"], ["g", 13, "M50 66 V40"], ["g", 13, "M73 66 V26"], ["a", 8.5, "M16 83 Q33 71 50 83 T84 83"]],
       appliance_monitor: [["g", 9.5, "M32 18 H68 A10 10 0 0 1 78 28 V72 A10 10 0 0 1 68 82 H32 A10 10 0 0 1 22 72 V28 A10 10 0 0 1 32 18 Z"], ["a", 8, "M61 27 H69"], ["f", 8.5, "M33 57 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0"], ["a", 7.5, "M39 57 Q44.5 51 50 57 T61 57"]],
       giardino: [["g", 9.5, "M50 13 C63 31 75 44 75 59 C75 74 64 85 50 85 C36 85 25 74 25 59 C25 44 37 31 50 13 Z"], ["a", 8, "M50 75 V57"], ["a", 7.5, "M50 60 Q50 43 66 42 Q65 58 50 60"]],
       home_doctor: [["g", 9.5, "M50 85 C29 69 19 56 19 41 C19 27 29 20 39 22 C45 23 49 28 50 33 C51 28 55 23 61 22 C71 20 81 27 81 41 C81 56 71 69 50 85 Z"], ["a", 8, "M28 52 H40 L45 41 L52 63 L56 52 H72"]],
@@ -695,8 +696,47 @@ class HabixHomeSuitePanel extends HTMLElement {
     }
     this._render();
   }
+  // Snapshot di ogni campo prima di qualunque re-render (salvataggio,
+  // interruttori, aggiunte/rimozioni): un errore di validazione o un
+  // re-render non deve mai cancellare ciò che l'utente ha scritto.
+  _suiteSnapshot() {
+    const d = this._suite;
+    if (!d || d.missing || !this.shadowRoot) return;
+    const fields = (d.schema || []).flatMap(s => s.fields);
+    const fieldOf = key => fields.find(f => f.key === key);
+    this.shadowRoot.querySelectorAll("[data-snum]").forEach(i =>
+      this._suiteSet(i.dataset.snum, i.value === "" ? null : Number(i.value)));
+    this.shadowRoot.querySelectorAll("[data-stext]").forEach(i =>
+      this._suiteSet(i.dataset.stext, i.value));
+    this.shadowRoot.querySelectorAll("[data-sselect]").forEach(i => {
+      const field = fieldOf(i.dataset.sselect);
+      let value = i.value;
+      if (field?.kind === "select") {
+        const option = field.options.find(o => String(o.value) === value);
+        if (option) value = option.value;
+      }
+      this._suiteSet(i.dataset.sselect, value);
+    });
+    this.shadowRoot.querySelectorAll("[data-szone]").forEach(i => {
+      const [index, key] = i.dataset.szone.split(":");
+      const zone = (this._suiteGet("zones") || [])[Number(index)];
+      if (zone) zone[key] = key === "flow_lpm"
+        ? (i.value === "" ? null : Number(i.value)) : i.value;
+    });
+    this.shadowRoot.querySelectorAll("[data-ssched]").forEach(i => {
+      const [index, key] = i.dataset.ssched.split(":");
+      const sched = (this._suiteGet("schedules") || [])[Number(index)];
+      if (sched) sched[key] = i.value;
+    });
+    this.shadowRoot.querySelectorAll("[data-sschedmin]").forEach(i => {
+      const [index, zoneId] = i.dataset.sschedmin.split(/:(.+)/).filter(Boolean);
+      const sched = (this._suiteGet("schedules") || [])[Number(index)];
+      if (sched) { sched.zones ??= {}; sched.zones[zoneId] = Number(i.value || 0); }
+    });
+  }
   async _saveSuite() {
     const d = this._suite;
+    this._suiteSnapshot();
     this._suiteBusy = true; this._suiteError = ""; this._suiteSaved = false;
     this._render();
     try {
@@ -740,6 +780,22 @@ class HabixHomeSuitePanel extends HTMLElement {
         return `<div class="srow">${label}<input class="stext" type="text" data-stext="${f.key}" value="${esc(v ?? "")}"></div>`;
       if (f.kind === "time")
         return `<div class="srow">${label}<input type="time" data-stext="${f.key}" value="${esc(v ?? "")}"></div>`;
+      if (f.kind === "date")
+        return `<div class="srow">${label}<input type="date" data-stext="${f.key}" value="${esc(v ?? "")}"></div>`;
+      // Selettore cercabile: niente select nativo enorme. Mostra la
+      // scelta attuale e filtra per nome/entità mentre scrivi
+      // (max 30 risultati, solo domini del campo).
+      if (f.searchable && (f.kind === "entity" || f.kind === "notify")) {
+        const items = f.kind === "notify" ? [...(d.notify_options || [])]
+          : entityOptions(f.domains, v);
+        const current = items.find(n => n.entity_id === v);
+        return `<div class="smulti"><div class="slabel">${esc(f.label)}${f.desc ? `<small>${esc(f.desc)}</small>` : ""}</div>
+          <div class="schips">${v
+            ? `<span class="schip">${esc(current?.name || v)}<button data-sclear="${f.key}" aria-label="Rimuovi">×</button></span>`
+            : `<span class="snone">Nessuno</span>`}</div>
+          <input class="ssearch" type="search" data-ssearch="${f.key}" placeholder="🔍 Cerca e scegli…" autocomplete="off">
+          <div class="sresults" data-sresults="${f.key}"></div></div>`;
+      }
       if (f.kind === "select")
         return `<div class="srow">${label}<select data-sselect="${f.key}">${f.options.map(o =>
           `<option value="${esc(o.value)}" ${String(o.value) === String(v) ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>`;
@@ -766,8 +822,11 @@ class HabixHomeSuitePanel extends HTMLElement {
         return `<div class="smulti"><div class="slabel">${esc(f.label)}${f.desc ? `<small>${esc(f.desc)}</small>` : ""}</div>
           <div class="schips">${selected.map(id =>
             `<span class="schip">${esc(nameOf(id))}<button data-sremove="${f.key}:${esc(id)}" aria-label="Rimuovi">×</button></span>`).join("") || `<span class="snone">Nessuno</span>`}</div>
-          <select data-sadd="${f.key}"><option value="">+ Aggiungi…</option>${available.map(n =>
-            `<option value="${esc(n.entity_id)}">${esc(n.name)}</option>`).join("")}</select></div>`;
+          ${f.searchable
+            ? `<input class="ssearch" type="search" data-ssearch="${f.key}" placeholder="🔍 Cerca e aggiungi…" autocomplete="off">
+               <div class="sresults" data-sresults="${f.key}"></div>`
+            : `<select data-sadd="${f.key}"><option value="">+ Aggiungi…</option>${available.map(n =>
+            `<option value="${esc(n.entity_id)}">${esc(n.name)}</option>`).join("")}</select>`}</div>`;
       }
       if (f.kind === "zones") {
         const zones = v || [];
@@ -809,6 +868,17 @@ class HabixHomeSuitePanel extends HTMLElement {
     };
     let body = "";
     if (!d) body = `<div class="scard">Caricamento configurazione…</div>`;
+    else if (d.missing) body = `
+      <div class="scard"><h2>⚠ Non installata o non ancora configurata</h2>
+      <p class="sdesc">${esc(meta.name)} non risulta configurata su questa casa,
+      quindi qui non c'è ancora nulla da modificare.</p>
+      <p class="sdesc">Se non è installata, installala dal Centro aggiornamenti
+      (riavvio separato, mai automatico). Se è installata ma non configurata,
+      configurala da Home Assistant e poi torna qui: la pagina comparirà da sola.</p>
+      <div class="sactions">
+        <button class="sadd" id="sMissingUpdates">⬆ Centro aggiornamenti</button>
+        <button class="sadd" data-slink="/config/integrations/integration/${esc(meta.domain || "")}">Configura in Home Assistant</button>
+      </div></div>`;
     else {
       const entrySelect = d.entries.length > 1 || d.page === "appliance"
         ? `<div class="scard"><h2>${d.page === "appliance" ? "🏠 Elettrodomestici seguiti" : "Configurazioni"}</h2>
@@ -862,6 +932,11 @@ class HabixHomeSuitePanel extends HTMLElement {
       .stext{min-width:180px}.snum{display:flex;align-items:center;gap:7px}.snum input{width:110px;max-width:none}
       .smulti{padding:11px 0;border-top:1px solid rgba(255,255,255,.09)}
       .smulti select{margin-top:10px;max-width:100%;width:100%}
+      .ssearch{width:100%;max-width:100%;margin-top:4px}
+      .sresults{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+      .spick{text-align:left;background:#232527;color:#F5F5F5;border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:10px 12px;cursor:pointer;font-size:15px}
+      .spick small{display:block;opacity:.6;font-size:12px;margin-top:2px}
+      .snomatch{opacity:.65;font-size:14px;padding:6px 2px}
       .schips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
       .schip{display:inline-flex;gap:6px;align-items:center;background:#232527;border:1px solid rgba(255,255,255,.09);border-radius:99px;padding:7px 8px 7px 12px;font-size:14px}
       .schip button{border:0;background:#232527;color:inherit;border-radius:50%;width:22px;height:22px;cursor:pointer}
@@ -888,6 +963,49 @@ class HabixHomeSuitePanel extends HTMLElement {
     const q = s => this.shadowRoot.querySelector(s);
     q("#sBack").onclick = () => { this._view = "habix"; this._render(); };
     if (!d) return;
+    if (q("#sMissingUpdates")) q("#sMissingUpdates").onclick =
+      () => this._openUpdates();
+    // Selettori cercabili: filtro live senza re-render (il form resta
+    // intatto), scelta con snapshot preventivo.
+    this.shadowRoot.querySelectorAll("[data-ssearch]").forEach(input => {
+      const key = input.dataset.ssearch;
+      const field = (d.schema || []).flatMap(x => x.fields)
+        .find(f => f.key === key);
+      const box = this.shadowRoot.querySelector(
+        `[data-sresults="${key}"]`);
+      if (!field || !box) return;
+      const all = field.kind === "notify" ? [...(d.notify_options || [])]
+        : entityOptions(field.domains, null);
+      input.oninput = () => {
+        const query = input.value.trim().toLowerCase();
+        if (!query) { box.innerHTML = ""; return; }
+        const selected = field.kind === "entities"
+          ? (this._suiteGet(key) || []) : [];
+        const matches = all.filter(n =>
+          !selected.includes(n.entity_id) &&
+          `${n.name} ${n.entity_id}`.toLowerCase().includes(query)
+        ).slice(0, 30);
+        box.innerHTML = matches.length ? matches.map(n =>
+          `<button class="spick" data-spick="${esc(n.entity_id)}">${esc(n.name)}<small>${esc(n.entity_id)}</small></button>`).join("")
+          : `<div class="snomatch">Nessun risultato per «${esc(input.value.trim())}».</div>`;
+      };
+      box.onclick = e => {
+        const btn = e.target.closest("[data-spick]");
+        if (!btn) return;
+        this._suiteSnapshot();
+        if (field.kind === "entities") {
+          const current = this._suiteGet(key) || [];
+          this._suiteSet(key, [...new Set([...current, btn.dataset.spick])]);
+        } else this._suiteSet(key, btn.dataset.spick);
+        this._render();
+      };
+    });
+    this.shadowRoot.querySelectorAll("[data-sclear]").forEach(b =>
+      b.onclick = () => {
+        this._suiteSnapshot();
+        this._suiteSet(b.dataset.sclear, "");
+        this._render();
+      });
     if (q("#sSave")) q("#sSave").onclick = () => this._saveSuite();
     this.shadowRoot.querySelectorAll("[data-sentry]").forEach(b =>
       b.onclick = () => this._openSuite(d.page, b.dataset.sentry));
@@ -908,6 +1026,7 @@ class HabixHomeSuitePanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-stoggle]").forEach(b =>
       b.onclick = () => {
         const k = b.dataset.stoggle;
+        this._suiteSnapshot();
         this._suiteSet(k, !this._suiteGet(k)); this._render();
       });
     this.shadowRoot.querySelectorAll("[data-snum]").forEach(i =>
@@ -929,12 +1048,14 @@ class HabixHomeSuitePanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-sadd]").forEach(i =>
       i.onchange = () => {
         if (!i.value) return;
+        this._suiteSnapshot();
         const current = this._suiteGet(i.dataset.sadd) || [];
         this._suiteSet(i.dataset.sadd, [...new Set([...current, i.value])]);
         this._render();
       });
     this.shadowRoot.querySelectorAll("[data-sremove]").forEach(b =>
       b.onclick = () => {
+        this._suiteSnapshot();
         const [key, id] = b.dataset.sremove.split(/:(.+)/).filter(Boolean);
         this._suiteSet(key,
           (this._suiteGet(key) || []).filter(x => x !== id));
@@ -950,6 +1071,7 @@ class HabixHomeSuitePanel extends HTMLElement {
       });
     this.shadowRoot.querySelectorAll("[data-sdelzone]").forEach(b =>
       b.onclick = () => {
+        this._suiteSnapshot();
         const zones = this._suiteGet("zones");
         const [removed] = zones.splice(Number(b.dataset.sdelzone), 1);
         for (const s of this._suiteGet("schedules") || [])
@@ -957,6 +1079,7 @@ class HabixHomeSuitePanel extends HTMLElement {
         this._suiteSaved = false; this._render();
       });
     if (q("#sAddZone")) q("#sAddZone").onclick = () => {
+      this._suiteSnapshot();
       const zones = this._suiteGet("zones");
       let n = zones.length + 1;
       while (zones.some(z => z.id === `zona_${n}`)) n++;
@@ -971,11 +1094,13 @@ class HabixHomeSuitePanel extends HTMLElement {
       });
     this.shadowRoot.querySelectorAll("[data-sschedenabled]").forEach(b =>
       b.onclick = () => {
+        this._suiteSnapshot();
         const s = this._suiteGet("schedules")[Number(b.dataset.sschedenabled)];
         s.enabled = s.enabled === false; this._suiteSaved = false; this._render();
       });
     this.shadowRoot.querySelectorAll("[data-sday]").forEach(b =>
       b.onclick = () => {
+        this._suiteSnapshot();
         const [index, day] = b.dataset.sday.split(":").map(Number);
         const s = this._suiteGet("schedules")[index];
         s.weekdays = (s.weekdays || []).includes(day)
@@ -991,10 +1116,12 @@ class HabixHomeSuitePanel extends HTMLElement {
       });
     this.shadowRoot.querySelectorAll("[data-sdelsched]").forEach(b =>
       b.onclick = () => {
+        this._suiteSnapshot();
         this._suiteGet("schedules").splice(Number(b.dataset.sdelsched), 1);
         this._suiteSaved = false; this._render();
       });
     if (q("#sAddSched")) q("#sAddSched").onclick = () => {
+      this._suiteSnapshot();
       const zones = this._suiteGet("zones") || [];
       this._suiteGet("schedules").push({
         id: Math.random().toString(16).slice(2, 10), time: "06:00",
@@ -1837,11 +1964,12 @@ HabixHomeSuitePanel.prototype._render = function () {
     this.shadowRoot.innerHTML = `<div style="font-family:system-ui,sans-serif;background:#101112;color:#F5F5F5;min-height:100%;padding:24px"><h2>Habix Home Suite</h2><p style="color:#F87171">⚠️ Errore caricamento pannello: ${String(e?.message || e).replace(/[<>&"]/g, "")}</p><p>Chiudi e riapri il pannello; se resta, segnala questo messaggio.</p></div>`;
   }
 };
-const PANEL_TAG = "habix-home-suite-panel-0-5-5";
+const PANEL_TAG = "habix-home-suite-panel-0-6-0";
 // Alias versioni recenti: se Companion ha in sessione la registrazione
 // pannello precedente ma scarica questo JS, il vecchio tag deve comunque
 // istanziare il pannello nuovo (altrimenti elemento ignoto = nero).
-for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-4",
+for (const tag of [PANEL_TAG, "habix-home-suite-panel-0-5-5",
+    "habix-home-suite-panel-0-5-4",
     "habix-home-suite-panel-0-5-3",
     "habix-home-suite-panel-0-5-2",
     "habix-home-suite-panel-0-5-1",
