@@ -556,7 +556,7 @@ INSIGHTS_ENERGY_KEYS = (
     "soglia_risparmio_proposte_eur", "penale_recesso_luce_eur",
     "penale_recesso_gas_eur", "potenza_avvio_w", "durata_avvio_minuti",
     "ore_confronto_avvio", "billy_entity", "months",
-    "consumo_giornaliero_luce_entity",
+    "consumo_giornaliero_luce_entity", "consumo_giornaliero_gas_entity",
 )
 # Facoltativi Energia svuotati = None esplicito nelle opzioni (contratto
 # Indici: così non risorgono dai dati iniziali). Le sorgenti Clima
@@ -567,6 +567,7 @@ INSIGHTS_NONE_KEYS = frozenset({
     "scadenza_alternativa_gas", "consumo_luce_entity",
     "consumo_gas_entity", "notify_service", "comune", "cap",
     "consumo_giornaliero_luce_entity",
+    "consumo_giornaliero_gas_entity",
     "billy_entity",
 })
 
@@ -602,12 +603,13 @@ def _insights_tariffa(p):
         _ent(f"consumo_{p}_entity", "Sensore del consumo mensile", "sensor",
              f"Se hai un sensore con i {'kWh' if luce else 'Smc'} del mese, "
              "usiamo quello vero.", searchable=True),
-        *([_ent("consumo_giornaliero_luce_entity",
-                "Sensore consumo giornaliero reale", "sensor",
-                "kWh di un giorno da qualsiasi fornitore o integrazione, "
-                "anche pubblicato retrodatato: conta la data del periodo "
-                "se il sensore la dichiara. Usato per consumo reale, "
-                "media e confronto.", searchable=True)] if luce else []),
+        _ent(f"consumo_giornaliero_{p}_entity",
+             "Sensore consumo giornaliero reale", "sensor",
+             f"{'kWh' if luce else 'Smc'} di un giorno da qualsiasi "
+             "fornitore o integrazione, anche pubblicato retrodatato: "
+             "conta la data del periodo se il sensore la dichiara. "
+             "Usato per consumo reale, media e confronto.",
+             searchable=True),
         _num(f"consumo_{p}_{'kwh' if luce else 'smc'}",
              "Oppure consumo tipico mensile", None, 0,
              10000 if luce else 5000,
