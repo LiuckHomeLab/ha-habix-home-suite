@@ -541,6 +541,7 @@ INSIGHTS_CLIMATE_KEYS = (
     "pump_power_w", "pump_power_sensor", "pump_energy_sensor",
     "electricity_price_eur_kwh", "gas_price_eur_smc",
     "electricity_price_entity", "gas_price_entity", "sample_interval_min",
+    "stove_zone_entity", "stove_rise_c_30min",
 )
 INSIGHTS_ENERGY_KEYS = (
     "prezzo_luce", "quota_luce", "quota_indicizzata_luce",
@@ -652,6 +653,15 @@ def _insights_schema():
                           10000, "W", step=10,
                           desc="Usata per stimare il consumo finché non "
                                "c'è un sensore energia reale."),
+                     _ent("stove_zone_entity", "Zona della stufa a legna",
+                          "climate",
+                          "Facoltativo: senza sonda, la stufa è stimata "
+                          "dalla salita di temperatura di questa zona "
+                          "mentre caldaia e pompe sono ferme. Vuoto = "
+                          "nessuna stima stufa.", searchable=True),
+                     _num("stove_rise_c_30min", "Salita minima stufa",
+                          0.5, 0.2, 2, "°C/30 min", step=0.1,
+                          desc="Soglia prudente: sotto, stato incerto."),
                      _num("sample_interval_min", "Campiona ogni", 1, 1, 30,
                           "minuti", integer=True),
                  ]),
